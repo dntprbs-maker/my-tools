@@ -31,6 +31,13 @@ class Home:Activity() {
     private var audioOpen=false
     private var corrected=false
     private var recorder=false
+    private var preferences=false
+    private lateinit var nav:LinearLayout
+    private var month=""
+    private var limit=10
+    private var listY=0
+    private var showingList=false
+    private var lastNotice=""
     private val synced get()=accountId.isNotBlank() && !local
     private val folder get()=if(local)filesDir else space()
     private var detail=0L
@@ -72,9 +79,20 @@ class Home:Activity() {
         scroll=ScrollView(this).apply{setBackgroundColor(bg)}
         column=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL}
         scroll.addView(column)
-        setContentView(scroll)
+        nav=LinearLayout(this).apply{
+            setBackgroundColor(Color.WHITE)
+            setPadding(dp(10),dp(7),dp(10),dp(7))
+            elevation=dp(6).toFloat()
+        }
+        val root=LinearLayout(this).apply{
+            orientation=LinearLayout.VERTICAL
+            setBackgroundColor(bg)
+            addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
+            addView(nav,LinearLayout.LayoutParams(-1,-2))
+        }
+        setContentView(root)
         column.setPadding(dp(21),dp(26),dp(21),dp(32))
-        if(Build.VERSION.SDK_INT>=35) scroll.setOnApplyWindowInsetsListener{v,w->
+        if(Build.VERSION.SDK_INT>=35) root.setOnApplyWindowInsetsListener{v,w->
             val inset=w.getInsets(WindowInsets.Type.systemBars())
             v.setPadding(inset.left,inset.top,inset.right,inset.bottom); w
         }
@@ -83,9 +101,17 @@ class Home:Activity() {
             local=b.getBoolean("local")
             textOpen=b.getBoolean("textOpen");audioOpen=b.getBoolean("audioOpen");corrected=b.getBoolean("corrected")
             recorder=b.getBoolean("recorder")
+            preferences=b.getBoolean("prefs")
+            month=b.getString("month").orEmpty()
+            limit=b.getInt("limit",10)
+            listY=b.getInt("listY")
         }
     }
-    override fun onSaveInstanceState(out:Bundle){out.putBoolean("textOpen",textOpen);out.putBoolean("audioOpen",audioOpen);out.putBoolean("corrected",corrected);out.putBoolean("recorder",recorder);out.putLong("detail",detail);out.putString("owner",accountId);out.putBoolean("local",local);super.onSaveInstanceState(out)}
+    override fun onSaveInstanceState(out:Bundle){out.putBoolean("prefs",preferences)
+        out.putString("month",month)
+        out.putInt("limit",limit)
+        out.putInt("listY",if(showingList)scroll.scrollY else listY)
+        out.putBoolean("textOpen",textOpen);out.putBoolean("audioOpen",audioOpen);out.putBoolean("corrected",corrected);out.putBoolean("recorder",recorder);out.putLong("detail",detail);out.putString("owner",accountId);out.putBoolean("local",local);super.onSaveInstanceState(out)}
     private val tick=object:Runnable {
         override fun run(){
             val key="$detail/${Session.active}/${Session.recording}/${if(detail==0L) CloudWorker.revision else 0}"
@@ -106,6 +132,7 @@ class Home:Activity() {
     override fun onBackPressed(){when{
         detail!=0L->{detail=0;render()}
         local->{local=false;render()}
+        preferences->{preferences=false;render()}
         recorder->{recorder=false;render()}
 
         else->super.onBackPressed()
@@ -117,6 +144,7 @@ class Home:Activity() {
             return
         }
         detail=0
+        if(retry==0L){month="";limit=10;listY=0}
         state="pending"
         startForegroundService(Intent(this,Session::class.java).putExtra("retry",retry))
     }
@@ -139,10 +167,42 @@ class Home:Activity() {
             settings.edit().remove("pending").putBoolean("deviceOnly",true).apply()
             changedAccount()
         }
-        label("선택은 기억됩니다. 녹음 화면에서 나중에 로그인하거나 로그아웃할 수 있습니다.",14,muted)
+        label("선택은 기억됩니다. 설정에서 로그인하거나 로그아웃할 수 있습니다.",14,muted)
     }
 
+    private fun navigation(){
+        nav.visibility=View.VISIBLE
+        nav.removeAllViews()
+        val icons=intArrayOf(R.drawable.tab_notes,R.drawable.tab_mic,R.drawable.tab_settings)
+        val selected=if(recorder)1 else if(preferences)2 else 0
+        listOf("회의 목록","녹음","설정").forEachIndexed{i,name->
+            val on=i==selected
+            val tint=if(on)teal else muted
+            nav.addView(TextView(this).apply{
+                text=name
+                textSize=14f
+                gravity=Gravity.CENTER
+                setTextColor(tint)
+                isSelected=on
+                val icon=getDrawable(icons[i])!!.mutate().apply{setTint(tint)}
+                setCompoundDrawablesWithIntrinsicBounds(null,icon,null,null)
+                compoundDrawablePadding=dp(4)
+                setPadding(0,dp(8),0,dp(8))
+                if(on){
+                    setTypeface(Typeface.DEFAULT,Typeface.BOLD)
+                    background=GradientDrawable().apply{setColor(0xffdef3ec.toInt());cornerRadius=dp(18).toFloat()}
+                }
+                setOnClickListener{
+                    if(on){scroll.smoothScrollTo(0,0);return@setOnClickListener}
+                    preferences=i==2;recorder=i==1;render()
+                }
+            },LinearLayout.LayoutParams(0,-2,1f))
+        }
+    }
     private fun render(){
+        if(showingList)listY=scroll.scrollY
+        showingList=false
+        nav.visibility=View.GONE
         state="$detail/${Session.active}/${Session.recording}/${if(detail==0L) CloudWorker.revision else 0}"
         player?.release();player=null;timer=null;seek=null
         column.removeAllViews()
@@ -153,30 +213,48 @@ class Home:Activity() {
         }
         if(detail!=0L){showMeeting(detail);return}
         if(local){
-            label("‹   계정 회의로 돌아가기",16,teal,true){local=false;render()}
+            label("‹   설정으로 돌아가기",16,teal,true){local=false;render()}
             label("이 휴대폰의 기존 회의",23,ink,true)
-            listMeetings(false)
+            listMeetings(true)
             return
         }
-        label(if(synced)"●   "+settings.getString("email","") else "●   이 휴대폰에만 저장",13,teal,true)
-        label("회의수첩",32,ink,true)
         val busy=Session.active!=0L
         val rec=Session.recording
-        if(busy) recorder=false
-        if(!busy && !recorder){
-            button("●   새 녹음",teal){recorder=true;render()}
+        if(busy){recorder=false;preferences=false}else navigation()
+        if(!busy && preferences){
+            label("설정",30,ink,true)
+            label("계정 및 동기화",15,teal,true)
+            if(synced){
+                label(settings.getString("email","").orEmpty(),16,ink,true)
+                label(settings.getString("message","동기화 대기").orEmpty()+"\n계정 관리   ›",16,ink,true,Color.WHITE){manage()}
+                label("이 휴대폰의 기존 회의 가져오기   ›",16,ink,true,Color.WHITE){local=true;render()}
+            }else{
+                label("이 휴대폰에만 저장 중",16,muted)
+                label("구글 로그인   ›",16,ink,true,Color.WHITE){connect()}
+            }
+            label("회의 요약",15,teal,true)
+
             val modes=arrayOf("AI 자동 요약","필요할 때만 AI 요약","빠른 발췌")
-            label("요약 설정   ·   "+modes[settings.getInt("mode",0)]+"  ›",15,teal,true){
+            label("요약 설정   ·   "+modes[settings.getInt("mode",0)]+"  ›",16,ink,true,Color.WHITE){
                 AlertDialog.Builder(this).setTitle("새 회의 요약 · 기기 내 Qwen3 1.7B")
                     .setItems(modes){_,n->settings.edit().putInt("mode",n).apply();render()}
                     .setNegativeButton("취소",null).show()
             }
-            label("회의 목록",21,ink,true)
-            if(Session.status.isNotBlank()) label(Session.status,14,teal,true)
+            if(!synced && !file(1,"m4a").exists())label("예제 음성으로 시험하기   ›",15,teal,true){
+                assets.open("sample.m4a").use{input->file(1,"m4a").outputStream().use{input.copyTo(it)}}
+                begin(1)
+            }
+        }else if(!busy && !recorder){
+            label("회의 목록",30,ink,true)
+            if(Session.status.isNotBlank() && lastNotice!=Session.status){
+                lastNotice=Session.status
+                toast(lastNotice)
+            }
             listMeetings(false)
         }else if(!busy || rec){
-            if(!busy) label("‹   목록으로",16,teal,true){recorder=false;render()}
-            label(if(rec)"녹음 중" else "새 회의",16,if(rec)red else muted,true)
+            label(if(rec)"녹음 중" else "새 녹음",30,if(rec)red else ink,true)
+            label(SimpleDateFormat("yyyy년 M월 d일 EEEE",Locale.KOREA).format(Date()),16,muted)
+
             timer=label("00:00:00",40,ink,true,Color.WHITE).apply{gravity=Gravity.CENTER;typeface=Typeface.MONOSPACE}
             if(rec) button("■    종료하고 회의록 만들기",red){
                 startService(Intent(this,Session::class.java).setAction("stop"))
@@ -187,19 +265,25 @@ class Home:Activity() {
             timer=label(Session.status,16,teal,true,Color.WHITE)
             label("원본은 저장했습니다. 분석이 끝날 때까지 앱을 강제 종료하지 마세요.",14,muted)
         }
-        if(!busy && !recorder){
-            if(synced){
-                label(settings.getString("message","동기화 대기").orEmpty()+"   ·   계정 관리  ›",15,teal,true,Color.WHITE){manage()}
-                label("이 휴대폰의 기존 회의 가져오기  ›",15,teal,true){local=true;render()}
-            }else label("구글 로그인  ·  여러 폰에서 회의록 보기   ›",15,teal,true,Color.WHITE){connect()}
-        }
-
     }
-    private fun listMeetings(busy:Boolean){
+    private fun listMeetings(importing:Boolean){
         val ids=folder.listFiles().orEmpty().filter{it.extension in setOf("json","m4a")}
             .mapNotNull{it.nameWithoutExtension.toLongOrNull()}.distinct().filter{it!=Session.active}.sortedDescending()
+        val page=meetingPage(ids,if(importing)"" else month,if(importing)Int.MAX_VALUE else limit)
+        if(!importing){
+            showingList=true
+            month=page.month
+            val filters=listOf("전체 기간")+page.months
+            if(ids.isNotEmpty())label((month.ifEmpty{"전체 기간"})+"   ▾      "+page.count+"건",16,teal,true){
+                AlertDialog.Builder(this).setTitle("회의 월 선택")
+                    .setItems(filters.toTypedArray()){_,n->
+                        month=if(n==0)"" else filters[n]
+                        limit=10;scroll.scrollTo(0,0);render()
+                    }.show()
+            }
+        }
         if(ids.isEmpty()) label("녹음을 마치면 여기에 회의가 표시됩니다.",15,muted,false,Color.WHITE)
-        for(id in ids){
+        for(id in page.ids){
             val sub=when{
                 !file(id,"json").exists()->"원본 듣기 · 분석 다시 시도"
                 !file(id,"m4a").exists()->"요약본 · 전사 원본"
@@ -209,13 +293,16 @@ class Home:Activity() {
                 detail=id;textOpen=false;audioOpen=false;corrected=false;render()
             }
         }
-        if(!busy && !local && !synced && 1L !in ids) label("예제 음성으로 시험하기   ›",15,teal,true){
-            assets.open("sample.m4a").use{input->file(1,"m4a").outputStream().use{input.copyTo(it)}}
-            begin(1)
+        if(!importing){
+            if(page.count>page.ids.size)label("더 보기   ·   ${page.ids.size} / ${page.count}건",16,teal,true,Color.WHITE){
+                limit+=10;render()
+            }.gravity=Gravity.CENTER
+            scroll.post{if(showingList)scroll.scrollTo(0,listY)}
         }
     }
+
     fun notice(s:String)=toast(s)
-    fun changedAccount(){detail=0;local=false;recorder=false;Session.status="";render()}
+    fun changedAccount(){showingList=false;listY=0;month="";limit=10;preferences=false;detail=0;local=false;recorder=false;Session.status="";render()}
     override fun onActivityResult(code:Int,result:Int,data:Intent?){
         super.onActivityResult(code,result,data)
         if(code==310 || code==311)login.result(code,result,data)
