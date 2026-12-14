@@ -1,0 +1,31 @@
+plugins {
+ id 'com.android.application' version '8.13.1'
+ id 'org.jetbrains.kotlin.android' version '2.2.21'
+}
+android {
+ namespace 'kr.woos.minutes'
+ compileSdk 36
+ defaultConfig {
+  applicationId 'kr.woos.minutes'
+  minSdk 28
+  targetSdk 35
+  versionCode 1
+  versionName '1.0'
+  ndk { abiFilters 'arm64-v8a' }
+ }
+ compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+ kotlinOptions { jvmTarget = '17' }
+ androidResources { noCompress += 'onnx' }
+}
+dependencies { implementation files('engine.aar') }
+android {
+ signingConfigs {
+  personal {
+   storeFile file(System.getProperty('user.home')+'/.android/minutes.jks')
+   storePassword System.getenv('MINUTES_PASS')
+   keyAlias 'minutes'
+   keyPassword System.getenv('MINUTES_PASS')
+  }
+ }
+ buildTypes { release { signingConfig signingConfigs.personal } }
+}

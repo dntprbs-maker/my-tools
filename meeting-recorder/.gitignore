@@ -1,0 +1,10 @@
+build/
+.gradle/
+.kotlin/
+local.properties
+engine.aar
+src/main/assets/
+*.jks
+!src/main/assets/
+src/main/assets/*
+!src/main/assets/sample.m4a
