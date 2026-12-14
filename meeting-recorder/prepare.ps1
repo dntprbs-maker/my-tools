@@ -20,3 +20,12 @@ foreach($line in Get-Content checksums.txt) {
     $hash,$name=$line.Split(' ')
     if((Get-FileHash $name).Hash -ne $hash){throw "해시 불일치 $name"}
 }
+curl.exe -fsSL https://codeload.github.com/ggml-org/llama.cpp/tar.gz/refs/tags/b6500 -o build/models/llama.tgz
+if($LASTEXITCODE -or (Get-FileHash build/models/llama.tgz).Hash -ne "F2A188B194F25178460EECDA7A7619B34D0B53421588FAA2E6F0287A96674F28"){throw "llama.cpp 오류"}
+tar -xf build/models/llama.tgz -C build/models
+if($LASTEXITCODE){throw "llama.cpp 압축 오류"}
+Copy-Item build/models/llama.cpp-b6500/LICENSE "$dir/llama-LICENSE.txt"
+Copy-Item "$env:ANDROID_HOME/ndk/28.2.13676358/NOTICE" "$dir/ndk-NOTICE.txt"
+curl.exe -fsSL https://huggingface.co/unsloth/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q4_K_M.gguf -o "$dir/qwen.gguf"
+if($LASTEXITCODE -or (Get-FileHash "$dir/qwen.gguf").Hash -ne "B139949C5BD74937AD8ED8C8CF3D9FFB1E99C866C823204DC42C0D91FA181897"){throw "요약 모델 오류"}
+./native/build.ps1 $env:ANDROID_HOME build/models/llama.cpp-b6500

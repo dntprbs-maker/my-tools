@@ -9,13 +9,13 @@ android {
   applicationId 'kr.woos.minutes'
   minSdk 28
   targetSdk 35
-  versionCode 4
-  versionName '2.0'
+  versionCode 5
+  versionName '2.1'
   ndk { abiFilters 'arm64-v8a' }
  }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
  kotlinOptions { jvmTarget = '17' }
- androidResources { noCompress += 'onnx' }
+ androidResources { noCompress += ['onnx','gguf'] }
 }
 dependencies {
  implementation files('engine.aar')

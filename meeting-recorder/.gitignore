@@ -8,3 +8,4 @@ src/main/assets/
 !src/main/assets/
 src/main/assets/*
 !src/main/assets/sample.m4a
+src/main/jniLibs/

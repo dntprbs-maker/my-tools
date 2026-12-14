@@ -34,6 +34,21 @@ class SyncTest {
             return entries.size.toString()
         }
     }
+    @Test fun safeSelection(){
+        assertEquals(listOf(2,3),selected("[2][3][3][9] 잘못된 문장",3))
+        assertTrue(runCatching{selected("[0][5]",3)}.isFailure)
+    }
+    @Test fun originalAndSummary(){
+        val j=Journal(a)
+        j.create(id,rows)
+        j.add(id,"t0","수정문")
+        j.add(id,"summary","요약문")
+        syncFiles(a,cloud);syncFiles(b,cloud)
+        val row=JSONArray(File(b,"$id.json").readText()).getJSONObject(0)
+        assertEquals("안녕하세요",row.getString("original"))
+        assertEquals("수정문",row.getString("text"))
+        assertEquals("요약문",File(b,"$id.brief").readText())
+    }
     @Test fun restoreAndMerge(){
         Journal(a).create(id,rows)
         syncFiles(a,cloud);syncFiles(b,cloud)

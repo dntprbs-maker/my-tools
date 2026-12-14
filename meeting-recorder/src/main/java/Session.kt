@@ -43,7 +43,7 @@ class Session:Service() {
                 val retry=i?.getLongExtra("retry",0)?:0L
                 active=if(retry==0L) System.currentTimeMillis() else retry
                 lock=getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"minutes:session").apply{acquire()}
-                if(retry!=0L) process() else {
+                if(retry!=0L) process(i?.action=="summary",i?.getBooleanExtra("local",false)==true) else {
                     foreground(true)
                     check(filesDir.usableSpace>32_000_000)
                     mic=MediaRecorder()
@@ -70,18 +70,30 @@ class Session:Service() {
         }
         return START_NOT_STICKY
     }
-    private fun process() {
+    private fun process(manual:Boolean=false,local:Boolean=false) {
         foreground(false)
         status="음성 모델 준비 중"
         val id=active
         Thread {
+            val dir=if(local)filesDir else space()
+            val sync=!local && accountId.isNotBlank() && id!=1L
+            val transcript=File(dir,"$id.json")
+            val brief=File(dir,"$id.brief")
             val message=try {
-                val result=analyze(assets,File(space(),"$id.m4a").path){ status=it }
-                if(accountId.isNotBlank() && id!=1L){
-                    Journal(space()).create(id,result)
-                    queue()
-                }else File(space(),"$id.json").safeWrite(result.toString())
-                "회의록 저장 완료"
+                val result=if(manual)org.json.JSONArray(transcript.readText()) else {
+                    val rows=analyze(assets,File(dir,"$id.m4a").path){ status=it }
+                    if(sync){Journal(dir).create(id,rows);queue()}
+                    else transcript.safeWrite(rows.toString())
+                    rows
+                }
+                if(manual || (settings.getInt("mode",0)==0 && !brief.exists())){
+                    runCatching {
+                        val draft=LocalAI.summarize(this,result){status=it}
+                        if(sync){Journal(dir).add(id,"summary",draft);queue()}
+                        else brief.safeWrite(draft)
+                        "AI 발췌 요약 저장 완료"
+                    }.getOrElse{"AI 요약 실패 · 기존 요약과 전사는 그대로 볼 수 있습니다."}
+                }else "회의록 저장 완료"
             } catch(e:Exception) {
                 android.util.Log.e("Minutes","analysis",e)
                 "분석 실패 · 녹음 목록에서 다시 시도하세요."

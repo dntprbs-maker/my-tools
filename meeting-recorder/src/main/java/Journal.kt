@@ -14,7 +14,7 @@ internal fun File.safeWrite(body:String) {
 // roll back a newer edit. Equal logical clocks use a stable UUID tie break.
 internal class Journal(val dir:File) {
     companion object {
-        val pattern=Regex("""([0-9]{13,16})-([0-9]{16})-([a-f0-9-]{36})[.]evt""")
+        val pattern=Regex("""([0-9]{13,16})-([0-9]{16})-([a-f0-9-]{36})[.](evt|sum)""")
         private val guard=Any()
     }
     private val log=File(dir,"changes").apply{mkdirs()}
@@ -27,7 +27,8 @@ internal class Journal(val dir:File) {
         require(id>1)
         val last=changes(id).lastOrNull()?.name?.split("-")?.get(1)?.toLong()?:0
         val version=maxOf(System.currentTimeMillis(),last+1).toString().padStart(16,'0')
-        val f=File(log,"$id-$version-${UUID.randomUUID()}.evt")
+        val ext=if(key=="summary")"sum" else "evt"
+        val f=File(log,"$id-$version-${UUID.randomUUID()}.$ext")
         require(pattern.matches(f.name))
         f.safeWrite(JSONObject().put("key",key).put("value",value).toString())
         rebuild(id)
@@ -37,7 +38,7 @@ internal class Journal(val dir:File) {
         val f=File(log,name)
         if(!f.exists()){
             val data=JSONObject(body)
-            require(data.getString("key").matches(Regex("base|[nt][0-9]+")))
+            require(data.getString("key").matches(Regex("base|summary|[nt][0-9]+")))
             f.safeWrite(body)
         }
         rebuild(id)
@@ -50,10 +51,14 @@ internal class Journal(val dir:File) {
             values[obj.getString("key")]=obj.get("value")
         }
         val base=values["base"] as? JSONObject?:return@synchronized
+        values["summary"]?.let{File(dir,"$id.brief").safeWrite(it.toString())}
         val rows=base.getJSONArray("rows")
         val names=base.optJSONObject("names")?:JSONObject()
         for((k,v) in values) when(k.first()){
-            't'->rows.optJSONObject(k.drop(1).toInt())?.put("text",v)
+            't'->rows.optJSONObject(k.drop(1).toInt())?.let{row->
+                if(!row.has("original"))row.put("original",row.getString("text"))
+                row.put("text",v)
+            }
             'n'->names.put(k.drop(1),v)
         }
         File(dir,"$id.names").safeWrite(names.toString())
