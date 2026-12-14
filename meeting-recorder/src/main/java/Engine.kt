@@ -76,9 +76,9 @@ fun analyze(assets:AssetManager,path:String,progress:(String)->Unit):JSONArray {
     val extractor=SpeakerEmbeddingExtractor(assets,emb)
     val speech=OfflineRecognizer(assets,OfflineRecognizerConfig(
         featConfig=FeatureConfig(sampleRate=16000,featureDim=80),
-        modelConfig=OfflineModelConfig(whisper=OfflineWhisperModelConfig(
-            encoder="base-encoder.int8.onnx",decoder="base-decoder.int8.onnx",language="ko",task="transcribe"),
-            tokens="base-tokens.txt",numThreads=3,modelType="whisper")))
+        modelConfig=OfflineModelConfig(senseVoice=OfflineSenseVoiceModelConfig(
+            model="model.int8.onnx",language="auto",useInverseTextNormalization=true),
+            tokens="tokens.txt",numThreads=3,modelType="sense_voice")))
     try {
         windows(path) { wave,offset ->
             progress("화자 구분 중  ·  "+offset/60+"분부터")
@@ -129,7 +129,7 @@ fun analyze(assets:AssetManager,path:String,progress:(String)->Unit):JSONArray {
 
 // Extract source sentences, preserving names, figures and uncertain wording.
 fun minutes(rows:JSONArray):String {
-    val lines=(0 until rows.length()).map{rows.getJSONObject(it).getString("text")}.flatMap{it.split(Regex("(?<=[.!?])\\s+"))}.distinct().filterNot{it.isBlank()||it.startsWith("[")}
+    val lines=(0 until rows.length()).map{rows.getJSONObject(it).getString("text")}.flatMap{it.split(Regex("(?<=[.!?다요])\\s+"))}.distinct().filterNot{it.isBlank()||it.startsWith("[")}
     if(lines.isEmpty()) return "인식한 발언이 없습니다. 원본을 확인해 주세요."
     val words=Regex("[가-힣A-Za-z0-9]{2,}")
     val freq=lines.flatMap{words.findAll(it).map{m->m.value}}.groupingBy{it}.eachCount()

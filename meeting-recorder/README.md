@@ -9,7 +9,7 @@
 Windows, JDK 21, Gradle 8.14.3, Android SDK 36 환경에서 prepare.ps1을 실행한 뒤 gradle assembleDebug로 빌드한다. 개인 배포용 assembleRelease는 사용자 홈 .android/minutes.jks의 minutes 별칭과 환경 변수 MINUTES_PASS를 사용한다. 서명 키와 암호는 저장소에 넣지 않는다.
 
 ## 구성과 한계
-sherpa-onnx 1.13.8, Whisper base 다국어 int8 한국어 모드, pyannote segmentation 3.0, 3D-Speaker CAMPPlus VOXCELEB. 모델 주소와 해시는 prepare.ps1 및 checksums.txt에 있다. 예제는 로컬 합성 한국어, 영어, 한국어 순서다. 개인정보나 실제 회의는 포함하지 않는다. 180초 단위로 음성을 처리하고 구간 사이 화자 벡터를 비교한다. 경계, 겹침, 잡음, 짧은 발언에서 오분류가 가능하다. 회의록은 빈도와 표현을 기준으로 원문에서 문장을 추린다. 결정이나 약속이 사실인지 판정하지 않는다.
+sherpa-onnx 1.13.8, SenseVoice int8 자동 언어 감지, pyannote segmentation 3.0, 3D-Speaker CAMPPlus VOXCELEB. 모델 주소와 해시는 prepare.ps1 및 checksums.txt에 있다. 예제는 로컬 합성 한국어, 영어, 한국어 순서다. 개인정보나 실제 회의는 포함하지 않는다. 180초 단위로 음성을 처리하고 구간 사이 화자 벡터를 비교한다. 경계, 겹침, 잡음, 짧은 발언에서 오분류가 가능하다. 회의록은 빈도와 표현을 기준으로 원문에서 문장을 추린다. 결정이나 약속이 사실인지 판정하지 않는다.
 
 ## 점검
 예제 분석 후 두 화자가 분리되는지, 첫 음성이 마지막에도 같은 번호인지 확인한다. 이름 변경 후 양쪽 구간과 앱 재실행 후 표시를 확인한다. 문장 수정 후 초안과 발언을 대조한다. 마이크 점검은 녹음 가능한 환경에서 별도로 한다.

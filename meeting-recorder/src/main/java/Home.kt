@@ -118,7 +118,7 @@ class Home:Activity() {
             if(rec) button("■    종료하고 회의록 만들기",red){
                 startService(Intent(this,Session::class.java).setAction("stop"))
             } else button("●    녹음 시작",teal){begin()}
-            label(if(rec)"화면을 꺼도 계속 녹음합니다. 끝나면 직접 종료해 주세요." else "참석자에게 녹음 사실을 알려 주세요.\n한국어 · 시간당 약 29MB",14,muted)
+            label(if(rec)"화면을 꺼도 계속 녹음합니다. 끝나면 직접 종료해 주세요." else "참석자에게 녹음 사실을 알려 주세요.\n자동 언어 감지 · 시간당 약 29MB",14,muted)
         } else {
             label("회의록 작성 중",23,ink,true)
             timer=label(Session.status,16,teal,true,Color.WHITE)
@@ -140,7 +140,7 @@ class Home:Activity() {
     private fun showMeeting(id:Long) {
         label("‹   회의 목록",16,teal,true){detail=0;render()}
         label(title(id),24,ink,true)
-        if(id==1L) label("시험용 합성 음성 · 한국어 → 영어 → 한국어\n영어 구간은 한국어 받아쓰기가 부정확할 수 있습니다.",14,muted)
+        if(id==1L) label("시험용 합성 음성 · 한국어 → 영어 → 한국어\n두 목소리를 번갈아 재생하는 예제입니다.",14,muted)
         try {
             val p=MediaPlayer()
             player=p
