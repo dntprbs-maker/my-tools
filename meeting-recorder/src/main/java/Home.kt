@@ -22,6 +22,10 @@ class Home:Activity() {
     private val bg=Color.rgb(243,247,246)
     private val red=Color.rgb(193,51,65)
     private val prefs by lazy{getSharedPreferences("names",0)}
+    private val login by lazy{Login(this)}
+    private var local=false
+    private val synced get()=accountId.isNotBlank() && !local
+    private val folder get()=if(local)filesDir else space()
     private var detail=0L
     private var player:MediaPlayer?=null
     private var timer:TextView?=null
@@ -31,8 +35,8 @@ class Home:Activity() {
     private val handler=Handler(Looper.getMainLooper())
     private fun dp(x:Int)=(x*resources.displayMetrics.density).toInt()
     private fun stamp(s:Int)="%02d:%02d:%02d".format(s/3600,s/60%60,s%60)
-    private fun title(id:Long)=if(id==1L) "예제 회의 · 두 목소리" else SimpleDateFormat("M월 d일 (E)  HH:mm",Locale.KOREA).format(Date(id))
-    private fun file(id:Long,ext:String)=File(filesDir,"$id.$ext")
+    private fun title(id:Long)=if(id==1L || id==1800000000001L) "예제 회의 · 두 목소리" else SimpleDateFormat("M월 d일 (E)  HH:mm",Locale.KOREA).format(Date(id))
+    private fun file(id:Long,ext:String)=File(folder,"$id.$ext")
     private fun label(s:String,size:Int=16,color:Int=ink,bold:Boolean=false,fill:Int=0,action:(()->Unit)?=null):TextView {
         val v=TextView(this)
         v.text=s
@@ -67,12 +71,15 @@ class Home:Activity() {
             val inset=w.getInsets(WindowInsets.Type.systemBars())
             v.setPadding(inset.left,inset.top,inset.right,inset.bottom); w
         }
-        detail=b?.getLong("detail")?:0L
+        if(b?.getString("owner")==accountId){
+            detail=b.getLong("detail")
+            local=b.getBoolean("local")
+        }
     }
-    override fun onSaveInstanceState(out:Bundle){out.putLong("detail",detail);super.onSaveInstanceState(out)}
+    override fun onSaveInstanceState(out:Bundle){out.putLong("detail",detail);out.putString("owner",accountId);out.putBoolean("local",local);super.onSaveInstanceState(out)}
     private val tick=object:Runnable {
         override fun run(){
-            val key="$detail/${Session.active}/${Session.recording}"
+            val key="$detail/${Session.active}/${Session.recording}/${if(detail==0L) CloudWorker.revision else 0}"
             if(state!=key) render()
             if(Session.active!=0L) timer?.text=if(Session.recording) stamp(((SystemClock.elapsedRealtime()-Session.since)/1000).toInt()) else Session.status
             player?.let{p->
@@ -83,7 +90,7 @@ class Home:Activity() {
             handler.postDelayed(this,400)
         }
     }
-    override fun onResume(){super.onResume();tick.run()}
+    override fun onResume(){super.onResume();if(accountId.isNotEmpty())queue();tick.run()}
     override fun onPause(){handler.removeCallbacks(tick);super.onPause()}
     override fun onStop(){player?.pause();playButton?.text="▶   재생";super.onStop()}
     override fun onDestroy(){player?.release();super.onDestroy()}
@@ -103,12 +110,18 @@ class Home:Activity() {
         if(code==42 && g.firstOrNull()==0) begin() else toast("녹음하려면 설정에서 마이크 권한을 허용해 주세요.")
     }
     private fun render(){
-        state="$detail/${Session.active}/${Session.recording}"
+        state="$detail/${Session.active}/${Session.recording}/${if(detail==0L) CloudWorker.revision else 0}"
         player?.release();player=null;timer=null;seek=null
         column.removeAllViews()
         scroll.scrollTo(0,0)
         if(detail!=0L){showMeeting(detail);return}
-        label("●   이 휴대폰에만 저장",13,teal,true)
+        if(local){
+            label("‹   계정 회의로 돌아가기",16,teal,true){local=false;render()}
+            label("이 휴대폰의 기존 회의",23,ink,true)
+            listMeetings(false)
+            return
+        }
+        label(if(synced)"●   "+settings.getString("email","") else "●   이 휴대폰에만 저장",13,teal,true)
         label("회의수첩",32,ink,true)
         val busy=Session.active!=0L
         val rec=Session.recording
@@ -125,23 +138,101 @@ class Home:Activity() {
             label("원본은 저장했습니다. 분석이 끝날 때까지 앱을 강제 종료하지 마세요.",14,muted)
         }
         if(!busy && Session.status.isNotBlank()) label(Session.status,15,teal,true)
+        if(!busy){
+            if(synced){
+                label(settings.getString("message","동기화 대기").orEmpty()+"   ·   계정 관리  ›",15,teal,true,Color.WHITE){manage()}
+                label("이 휴대폰의 기존 회의 가져오기  ›",15,teal,true){local=true;render()}
+            }else label("구글 로그인  ·  여러 폰에서 회의록 보기   ›",15,teal,true,Color.WHITE){connect()}
+        }
+        listMeetings(busy)
+    }
+    private fun listMeetings(busy:Boolean){
         label("회의 기록",21,ink,true)
-        val ids=filesDir.listFiles().orEmpty().filter{it.extension=="m4a"}.mapNotNull{it.nameWithoutExtension.toLongOrNull()}.filter{it!=Session.active}.sortedDescending()
+        val ids=folder.listFiles().orEmpty().filter{it.extension in setOf("m4a","json")}.mapNotNull{it.nameWithoutExtension.toLongOrNull()}.distinct().filter{it!=Session.active}.sortedDescending()
         if(ids.isEmpty()) label("녹음을 마치면 여기에 표시됩니다.",15,muted,false,Color.WHITE)
         for(id in ids){
-            val sub=if(file(id,"json").exists()) "회의록 보기" else "원본 듣기 · 분석 다시 시도"
+            val sub=if(!file(id,"m4a").exists())"회의록 보기 · 원본은 별도" else if(file(id,"json").exists()) "회의록 보기" else "원본 듣기 · 분석 다시 시도"
             label(title(id)+"\n"+sub+"   ›",16,ink,true,Color.WHITE,if(busy)null else {{detail=id;render()}})
         }
-        if(!busy && 1L !in ids) label("예제 음성으로 시험하기   ›",15,teal,true){
+        if(!busy && !local && !synced && 1L !in ids) label("예제 음성으로 시험하기   ›",15,teal,true){
             assets.open("sample.m4a").use{input->file(1,"m4a").outputStream().use{input.copyTo(it)}}
             begin(1)
+        }
+    }
+    fun notice(s:String)=toast(s)
+    fun changedAccount(){detail=0;local=false;Session.status="";render()}
+    override fun onActivityResult(code:Int,result:Int,data:Intent?){
+        super.onActivityResult(code,result,data)
+        if(code==310 || code==311)login.result(code,result,data)
+    }
+    private fun connect(){
+        AlertDialog.Builder(this).setTitle("구글 드라이브 연결")
+            .setMessage("새 회의의 전체 발언과 화자 이름, 수정 내역을 선택한 계정의 앱 전용 공간에 자동 저장합니다. 기존 회의와 녹음 원본은 직접 선택할 때만 올라갑니다.")
+            .setNegativeButton("취소",null).setPositiveButton("계정 선택"){_,_->login.pick()}.show()
+    }
+    private fun manage(){
+        AlertDialog.Builder(this).setTitle(settings.getString("email",""))
+            .setItems(arrayOf("지금 동기화","구글 계정 다시 연결","로그아웃")){_,i->
+                when(i){
+                    0->{queue();toast("인터넷에 연결되면 동기화합니다.")}
+                    1->connect()
+                    else->AlertDialog.Builder(this).setTitle("로그아웃할까요?")
+                        .setMessage("이 계정의 기록은 폰에 남지만 목록에서 숨겨집니다. 전송 대기 중인 수정은 같은 계정으로 다시 로그인하면 이어집니다.")
+                        .setNegativeButton("취소",null).setPositiveButton("로그아웃"){_,_->logout();changedAccount()}.show()
+                }
+            }.show()
+    }
+    private fun audioOptions(id:Long){
+        val job=file(id,"audiojob")
+        val here=file(id,"m4a").exists()
+        val remote=file(id,"m4a.remote").exists()
+        if(job.exists() && job.readText()!="done"){
+            label("원본 전송 대기 · 완료 후 다시 열어 주세요.",14,muted)
+        }else if(remote && here) label("녹음 원본도 동기화됨",14,teal)
+        else if(here || remote){
+            val title=if(here)"녹음 원본도 드라이브에 저장" else "녹음 원본 내려받기"
+            label(title+"   ›",15,teal,true,Color.WHITE){
+                AlertDialog.Builder(this).setTitle(title)
+                    .setMessage(if(here)"이 녹음만 같은 계정의 다른 폰에서 받을 수 있도록 저장합니다. 데이터 요금과 드라이브 용량을 사용할 수 있습니다." else "이 폰에 음성을 저장합니다. 모바일 데이터를 사용할 수 있습니다.")
+                    .setNegativeButton("취소",null).setPositiveButton("확인"){_,_->
+                        job.safeWrite(if(here)"up" else "down")
+                        queue();render()
+                    }.show()
+            }
+        } else label("원본은 녹음한 휴대폰에 있습니다.",14,muted)
+    }
+    private fun importMeeting(id:Long,rows:JSONArray){
+        label("이 회의록을 계정으로 복사   ›",15,teal,true,Color.WHITE){
+            AlertDialog.Builder(this).setTitle("기존 회의 가져오기")
+                .setMessage("전체 발언과 화자 이름을 "+settings.getString("email","")+" 계정에 저장합니다. 원본 음성은 이 폰에 유지합니다.")
+                .setNegativeButton("취소",null).setPositiveButton("복사"){_,_->
+                    val dest=space()
+                    val target=if(id==1L)1800000000001L else id
+                    if(File(dest,"$target.json").exists()){toast("이미 같은 시각의 회의가 있습니다.");return@setPositiveButton}
+                    runCatching{
+                        val names=org.json.JSONObject()
+                        for(i in 0 until rows.length()){
+                            val n=rows.getJSONObject(i).getInt("id")
+                            names.put(n.toString(),prefs.getString("$id-$n","화자 $n"))
+                        }
+                        val audio=file(id,"m4a")
+                        if(audio.exists() && !File(dest,"$target.m4a").exists()){
+                            val tmp=audio.copyTo(File(dest,"$id.import"),overwrite=true)
+                            check(tmp.renameTo(File(dest,"$target.m4a")))
+                        }
+                        Journal(dest).create(target,rows,names)
+                        queue()
+                        changedAccount()
+                    }.onFailure{toast("복사 실패 · 저장 공간을 확인하세요.")}
+                }.show()
         }
     }
     private fun showMeeting(id:Long) {
         label("‹   회의 목록",16,teal,true){detail=0;render()}
         label(title(id),24,ink,true)
-        if(id==1L) label("시험용 합성 음성 · 한국어 → 영어 → 한국어\n두 목소리를 번갈아 재생하는 예제입니다.",14,muted)
-        try {
+        if(id==1L || id==1800000000001L) label("시험용 합성 음성 · 한국어 → 영어 → 한국어\n두 목소리를 번갈아 재생하는 예제입니다.",14,muted)
+        if(synced && id!=1L)audioOptions(id)
+        if(file(id,"m4a").exists()) try {
             val p=MediaPlayer()
             player=p
             p.setDataSource(file(id,"m4a").path)
@@ -162,27 +253,33 @@ class Home:Activity() {
             p.setOnCompletionListener{playButton?.text="▶   재생"}
         }catch(e:Exception){player?.release();player=null;label("이 녹음은 재생할 수 없습니다.",16,red)}
         val rows=runCatching{JSONArray(file(id,"json").readText())}.getOrNull()
+        if(rows==null && local){label("로그아웃 후 이 회의를 다시 분석할 수 있습니다.");return}
         if(rows==null){button("회의록 다시 만들기",ink){player?.release();player=null;begin(id)};return}
         label("회의록 초안",21,ink,true)
         label(minutes(rows),16,ink,false,Color.WHITE)
         label("자동 발췌한 내용입니다. 중요한 결정과 숫자는 녹음에서 확인하세요.",14,muted)
-        if(id==1L) label("예제 다시 분석   ›",15,teal,true){begin(id)}
+        if(local) importMeeting(id,rows)
+        if(id==1L && !local) label("예제 다시 분석   ›",15,teal,true){begin(id)}
         val parts=(0 until rows.length()).map{rows.getJSONObject(it)}
-        fun name(n:Int)=prefs.getString("$id-$n","화자 $n")!!
+        val cloud=if(synced && id!=1L)Journal(folder) else null
+        val names=cloud?.names(id)
+        fun name(n:Int)=if(names!=null) names.optString(n.toString(),"화자 $n") else prefs.getString("$id-$n","화자 $n")!!
         label("화자 이름",20,ink,true)
         for(n in parts.map{it.getInt("id")}.distinct()){
             label(name(n)+"     ·     이름 변경",16,teal,true,Color.WHITE){
                 val input=EditText(this).apply{setText(name(n));setSingleLine();selectAll()}
                 AlertDialog.Builder(this).setTitle("이 회의의 같은 화자 모두 변경").setView(input)
                     .setNegativeButton("취소",null).setPositiveButton("적용"){_,_->
-                        prefs.edit().putString("$id-$n",input.text.toString().trim().take(30).ifBlank{"화자 $n"}).apply()
+                        val value=input.text.toString().trim().take(30).ifBlank{"화자 $n"}
+                        if(cloud!=null){runCatching{cloud.add(id,"n$n",value);queue()}.onFailure{toast("저장 공간을 확인하세요.")}}
+                        else prefs.edit().putString("$id-$n",value).apply()
                         render()
                     }.show()
             }
         }
         label("전체 대화",21,ink,true)
-        label("누르면 해당 부분 재생 · 길게 누르면 문장 수정",14,muted)
-        for(row in parts){
+        label(if(player==null)"길게 눌러 문장 수정 · 재생은 원본 필요" else "누르면 해당 부분 재생 · 길게 누르면 문장 수정",14,muted)
+        for((index,row) in parts.withIndex()){
             val sec=row.getInt("sec")
             label(name(row.getInt("id"))+"   ·   "+stamp(sec)+"\n"+row.getString("text"),16,ink,false,Color.WHITE){
                 player?.let{it.seekTo(sec*1000);it.start();playButton?.text="Ⅱ   일시정지"}
@@ -194,9 +291,8 @@ class Home:Activity() {
                         if(value.isNotEmpty()) {
                             row.put("text",value)
                             runCatching{
-                                val tmp=file(id,"part")
-                                tmp.writeText(rows.toString())
-                                check(tmp.renameTo(file(id,"json")))
+                                if(cloud!=null){cloud.add(id,"t$index",value);queue()}
+                                else file(id,"json").safeWrite(rows.toString())
                             }.onFailure{toast("저장 공간을 확인하세요.")}
                             render()
                         }

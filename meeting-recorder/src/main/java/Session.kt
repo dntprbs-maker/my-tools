@@ -54,7 +54,7 @@ class Session:Service() {
                         setAudioChannels(1)
                         setAudioSamplingRate(16000)
                         setAudioEncodingBitRate(64000)
-                        setOutputFile(File(filesDir,"$active.m4a"))
+                        setOutputFile(File(space(),"$active.m4a"))
                         setOnErrorListener{_,_,_->finishWork("녹음 중단 · 저장 공간과 마이크를 확인하세요.")}
                         prepare()
                         start()
@@ -76,10 +76,11 @@ class Session:Service() {
         val id=active
         Thread {
             val message=try {
-                val result=analyze(assets,File(filesDir,"$id.m4a").path){ status=it }
-                val temp=File(filesDir,"$id.part")
-                temp.writeText(result.toString())
-                check(temp.renameTo(File(filesDir,"$id.json")))
+                val result=analyze(assets,File(space(),"$id.m4a").path){ status=it }
+                if(accountId.isNotBlank() && id!=1L){
+                    Journal(space()).create(id,result)
+                    queue()
+                }else File(space(),"$id.json").safeWrite(result.toString())
                 "회의록 저장 완료"
             } catch(e:Exception) {
                 android.util.Log.e("Minutes","analysis",e)

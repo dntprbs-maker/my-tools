@@ -9,15 +9,21 @@ android {
   applicationId 'kr.woos.minutes'
   minSdk 28
   targetSdk 35
-  versionCode 3
-  versionName '1.2'
+  versionCode 4
+  versionName '2.0'
   ndk { abiFilters 'arm64-v8a' }
  }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
  kotlinOptions { jvmTarget = '17' }
  androidResources { noCompress += 'onnx' }
 }
-dependencies { implementation files('engine.aar') }
+dependencies {
+ implementation files('engine.aar')
+ implementation 'com.google.android.gms:play-services-auth:21.6.0'
+ implementation 'androidx.work:work-runtime:2.10.2'
+ testImplementation 'junit:junit:4.13.2'
+ testImplementation 'org.json:json:20250517'
+}
 android {
  signingConfigs {
   personal {
