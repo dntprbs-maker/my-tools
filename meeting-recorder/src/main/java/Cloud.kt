@@ -1,6 +1,7 @@
 package kr.woos.minutes
 
 import android.accounts.*
+import com.google.android.gms.common.AccountPicker
 import android.app.Activity
 import android.content.*
 import androidx.work.*
@@ -80,8 +81,15 @@ internal class Login(private val home:Home) {
     private val client by lazy{Identity.getAuthorizationClient(home)}
     private val store get()=home.settings
     fun pick(){
-        home.startActivityForResult(AccountManager.newChooseAccountIntent(null,null,arrayOf("com.google"),
-            "회의수첩과 연결할 구글 계정",null,null,null),310)
+        val options=AccountPicker.AccountChooserOptions.Builder()
+            .setAllowableAccountsTypes(listOf("com.google"))
+            .setAlwaysShowAccountPicker(true)
+            .build()
+        try {
+            home.startActivityForResult(AccountPicker.newChooseAccountIntent(options),310)
+        } catch(e:ActivityNotFoundException){
+            home.notice("Google Play 서비스를 활성화하거나 업데이트해 주세요.")
+        }
     }
     private fun error(e:Exception?=null){
         val code=(e as? com.google.android.gms.common.api.ApiException)?.statusCode
