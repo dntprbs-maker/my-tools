@@ -30,9 +30,12 @@ class Home:Activity() {
     private var textOpen=false
     private var audioOpen=false
     private var corrected=false
-    private var recorder=false
     private var preferences=false
-    private lateinit var nav:LinearLayout
+    private lateinit var mainScroll:ScrollView
+    private lateinit var header:LinearLayout
+    private lateinit var surface:FrameLayout
+    private lateinit var record:FloatingMic
+    private var panel:Dialog?=null
     private var month=""
     private var limit=10
     private var listY=0
@@ -79,16 +82,36 @@ class Home:Activity() {
         scroll=ScrollView(this).apply{setBackgroundColor(bg)}
         column=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL}
         scroll.addView(column)
-        nav=LinearLayout(this).apply{
-            setBackgroundColor(Color.WHITE)
-            setPadding(dp(10),dp(7),dp(10),dp(7))
-            elevation=dp(6).toFloat()
+        mainScroll=scroll
+        header=LinearLayout(this).apply{
+            gravity=Gravity.CENTER_VERTICAL
+            setPadding(dp(21),dp(12),dp(12),dp(4))
+            addView(TextView(this@Home).apply{
+                text="회의수첩";textSize=28f;setTextColor(ink);setTypeface(Typeface.DEFAULT,Typeface.BOLD)
+            },LinearLayout.LayoutParams(0,-2,1f))
+            addView(ImageButton(this@Home).apply{
+                contentDescription="설정"
+                setImageResource(R.drawable.tab_settings)
+                setColorFilter(ink)
+                setBackgroundResource(android.R.drawable.list_selector_background)
+                setOnClickListener{if(Session.active==0L){preferences=true;render()}}
+            },dp(48),dp(48))
+        }
+        record=FloatingMic(this){
+            when{
+                Session.recording->startService(Intent(this,Session::class.java).setAction("stop"))
+                Session.active==0L->begin()
+            }
+        }
+        surface=FrameLayout(this).apply{
+            addView(mainScroll)
+            addView(record,dp(76),dp(76))
         }
         val root=LinearLayout(this).apply{
             orientation=LinearLayout.VERTICAL
             setBackgroundColor(bg)
-            addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
-            addView(nav,LinearLayout.LayoutParams(-1,-2))
+            addView(header,LinearLayout.LayoutParams(-1,-2))
+            addView(surface,LinearLayout.LayoutParams(-1,0,1f))
         }
         setContentView(root)
         column.setPadding(dp(21),dp(26),dp(21),dp(32))
@@ -100,7 +123,7 @@ class Home:Activity() {
             detail=b.getLong("detail")
             local=b.getBoolean("local")
             textOpen=b.getBoolean("textOpen");audioOpen=b.getBoolean("audioOpen");corrected=b.getBoolean("corrected")
-            recorder=b.getBoolean("recorder")
+
             preferences=b.getBoolean("prefs")
             month=b.getString("month").orEmpty()
             limit=b.getInt("limit",10)
@@ -111,7 +134,7 @@ class Home:Activity() {
         out.putString("month",month)
         out.putInt("limit",limit)
         out.putInt("listY",if(showingList)scroll.scrollY else listY)
-        out.putBoolean("textOpen",textOpen);out.putBoolean("audioOpen",audioOpen);out.putBoolean("corrected",corrected);out.putBoolean("recorder",recorder);out.putLong("detail",detail);out.putString("owner",accountId);out.putBoolean("local",local);super.onSaveInstanceState(out)}
+        out.putBoolean("textOpen",textOpen);out.putBoolean("audioOpen",audioOpen);out.putBoolean("corrected",corrected);out.putLong("detail",detail);out.putString("owner",accountId);out.putBoolean("local",local);super.onSaveInstanceState(out)}
     private val tick=object:Runnable {
         override fun run(){
             val key="$detail/${Session.active}/${Session.recording}/${if(detail==0L) CloudWorker.revision else 0}"
@@ -128,12 +151,12 @@ class Home:Activity() {
     override fun onResume(){super.onResume();if(accountId.isNotEmpty())queue();tick.run()}
     override fun onPause(){handler.removeCallbacks(tick);super.onPause()}
     override fun onStop(){player?.pause();playButton?.text="▶   재생";super.onStop()}
-    override fun onDestroy(){player?.release();super.onDestroy()}
+    override fun onDestroy(){panel?.dismiss();player?.release();super.onDestroy()}
     override fun onBackPressed(){when{
         detail!=0L->{detail=0;render()}
         local->{local=false;render()}
         preferences->{preferences=false;render()}
-        recorder->{recorder=false;render()}
+
 
         else->super.onBackPressed()
     }}
@@ -170,44 +193,65 @@ class Home:Activity() {
         label("선택은 기억됩니다. 설정에서 로그인하거나 로그아웃할 수 있습니다.",14,muted)
     }
 
-    private fun navigation(){
-        nav.visibility=View.VISIBLE
-        nav.removeAllViews()
-        val icons=intArrayOf(R.drawable.tab_notes,R.drawable.tab_mic,R.drawable.tab_settings)
-        val selected=if(recorder)1 else if(preferences)2 else 0
-        listOf("회의 목록","녹음","설정").forEachIndexed{i,name->
-            val on=i==selected
-            val tint=if(on)teal else muted
-            nav.addView(TextView(this).apply{
-                text=name
-                textSize=14f
-                gravity=Gravity.CENTER
-                setTextColor(tint)
-                isSelected=on
-                val icon=getDrawable(icons[i])!!.mutate().apply{setTint(tint)}
-                setCompoundDrawablesWithIntrinsicBounds(null,icon,null,null)
-                compoundDrawablePadding=dp(4)
-                setPadding(0,dp(8),0,dp(8))
-                if(on){
-                    setTypeface(Typeface.DEFAULT,Typeface.BOLD)
-                    background=GradientDrawable().apply{setColor(0xffdef3ec.toInt());cornerRadius=dp(18).toFloat()}
-                }
-                setOnClickListener{
-                    if(on){scroll.smoothScrollTo(0,0);return@setOnClickListener}
-                    preferences=i==2;recorder=i==1;render()
-                }
-            },LinearLayout.LayoutParams(0,-2,1f))
+    private fun usePanel(open:Boolean){
+        if(!open){
+            panel?.dismiss();panel=null
+            scroll=mainScroll
+        }else if(panel==null){
+            scroll=ScrollView(this)
+            scroll.addView(LinearLayout(this).apply{
+                orientation=LinearLayout.VERTICAL
+                setPadding(dp(16),dp(6),dp(16),dp(20))
+            })
+            val box=LinearLayout(this).apply{
+                orientation=LinearLayout.VERTICAL
+                background=GradientDrawable().apply{setColor(bg);cornerRadius=dp(24).toFloat()}
+                addView(TextView(this@Home).apply{
+                    text="닫기   ×";textSize=16f;setTextColor(teal);gravity=Gravity.END or Gravity.CENTER_VERTICAL
+                    setPadding(0,0,dp(20),0)
+                    setOnClickListener{panel?.cancel()}
+                },-1,dp(50))
+                addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
+            }
+            val dialog=Dialog(this)
+            dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+            dialog.setContentView(box)
+            dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+            dialog.setOnCancelListener{
+                panel=null;detail=0;preferences=false;local=false;render()
+            }
+            dialog.show()
+            panel=dialog
         }
+        if(open){
+            val metrics=resources.displayMetrics
+            panel?.window?.setLayout(minOf(metrics.widthPixels-dp(24),dp(600)),(metrics.heightPixels*0.86f).toInt())
+        }
+        column=scroll.getChildAt(0) as LinearLayout
     }
     private fun render(){
         if(showingList)listY=scroll.scrollY
         showingList=false
-        nav.visibility=View.GONE
+        val busy=Session.active!=0L
+        val rec=Session.recording
+        val first=needsChoice(accountId,settings.getBoolean("deviceOnly",false),Session.active)
+        if(busy || first){preferences=false;detail=0;local=false}
+        val open=detail!=0L || preferences || local
+        if(open && mainScroll.getChildAt(0).let{(it as LinearLayout).childCount==0}){
+            val savedLocal=local
+            local=false;listMeetings(false);local=savedLocal;showingList=false
+        }
+        usePanel(open)
+        header.visibility=if(first)View.GONE else View.VISIBLE
+        header.getChildAt(1).visibility=if(busy)View.INVISIBLE else View.VISIBLE
+        record.visibility=if(first || (busy && !rec))View.GONE else View.VISIBLE
+        record.display(rec)
+        if(!open)column.setPadding(dp(20),dp(12),dp(20),dp(112))
         state="$detail/${Session.active}/${Session.recording}/${if(detail==0L) CloudWorker.revision else 0}"
         player?.release();player=null;timer=null;seek=null
         column.removeAllViews()
         scroll.scrollTo(0,0)
-        if(needsChoice(accountId,settings.getBoolean("deviceOnly",false),Session.active)){
+        if(first){
             chooseMode()
             return
         }
@@ -218,9 +262,7 @@ class Home:Activity() {
             listMeetings(true)
             return
         }
-        val busy=Session.active!=0L
-        val rec=Session.recording
-        if(busy){recorder=false;preferences=false}else navigation()
+
         if(!busy && preferences){
             label("설정",30,ink,true)
             label("계정 및 동기화",15,teal,true)
@@ -244,22 +286,17 @@ class Home:Activity() {
                 assets.open("sample.m4a").use{input->file(1,"m4a").outputStream().use{input.copyTo(it)}}
                 begin(1)
             }
-        }else if(!busy && !recorder){
-            label("회의 목록",30,ink,true)
+        }else if(!busy){
             if(Session.status.isNotBlank() && lastNotice!=Session.status){
                 lastNotice=Session.status
                 toast(lastNotice)
             }
             listMeetings(false)
-        }else if(!busy || rec){
-            label(if(rec)"녹음 중" else "새 녹음",30,if(rec)red else ink,true)
-            label(SimpleDateFormat("yyyy년 M월 d일 EEEE",Locale.KOREA).format(Date()),16,muted)
-
-            timer=label("00:00:00",40,ink,true,Color.WHITE).apply{gravity=Gravity.CENTER;typeface=Typeface.MONOSPACE}
-            if(rec) button("■    종료하고 회의록 만들기",red){
-                startService(Intent(this,Session::class.java).setAction("stop"))
-            } else button("●    녹음 시작",teal){begin()}
-            label(if(rec)"화면을 꺼도 계속 녹음합니다. 끝나면 직접 종료해 주세요." else "참석자에게 녹음 사실을 알려 주세요.\n자동 언어 감지 · 시간당 약 29MB",14,muted)
+        }else if(rec){
+            timer=label("00:00:00",32,red,true,Color.WHITE).apply{gravity=Gravity.CENTER}
+            label("녹음 중 · 빨간 정지 버튼을 누르면 회의록을 만듭니다.",16,ink,true)
+            label("화면을 꺼도 계속 녹음됩니다.",14,muted)
+            listMeetings(false)
         } else {
             label("회의록 작성 중",23,ink,true)
             timer=label(Session.status,16,teal,true,Color.WHITE)
@@ -282,7 +319,7 @@ class Home:Activity() {
                     }.show()
             }
         }
-        if(ids.isEmpty()) label("녹음을 마치면 여기에 회의가 표시됩니다.",15,muted,false,Color.WHITE)
+        if(ids.isEmpty()) label(if(importing)"가져올 회의가 없습니다." else "녹음 버튼을 누르면 시작합니다.\n버튼을 끌어 위치를 옮길 수 있습니다.",15,muted,false,Color.WHITE)
         for(id in page.ids){
             val sub=when{
                 !file(id,"json").exists()->"원본 듣기 · 분석 다시 시도"
@@ -290,7 +327,7 @@ class Home:Activity() {
                 else->"요약본 · 전사 원본 · 음성"
             }
             label(title(id)+"\n"+sub+"   ›",16,ink,true,Color.WHITE){
-                detail=id;textOpen=false;audioOpen=false;corrected=false;render()
+                if(Session.active!=0L)toast("녹음 종료 후 열 수 있습니다.") else {detail=id;textOpen=false;audioOpen=false;corrected=false;render()}
             }
         }
         if(!importing){
@@ -302,7 +339,7 @@ class Home:Activity() {
     }
 
     fun notice(s:String)=toast(s)
-    fun changedAccount(){showingList=false;listY=0;month="";limit=10;preferences=false;detail=0;local=false;recorder=false;Session.status="";render()}
+    fun changedAccount(){showingList=false;listY=0;month="";limit=10;preferences=false;detail=0;local=false;Session.status="";render()}
     override fun onActivityResult(code:Int,result:Int,data:Intent?){
         super.onActivityResult(code,result,data)
         if(code==310 || code==311)login.result(code,result,data)
@@ -386,7 +423,7 @@ class Home:Activity() {
             }.show()
     }
     private fun showMeeting(id:Long) {
-        label("‹   회의 목록",16,teal,true){detail=0;render()}
+        if(local)label("‹   기존 회의",16,teal,true){detail=0;render()}
         label(title(id),24,ink,true)
         if(id==1L || id==1800000000001L) label("시험용 합성 음성 · 한국어 → 영어 → 한국어\n두 목소리를 번갈아 재생하는 예제입니다.",14,muted)
         val rows=runCatching{JSONArray(file(id,"json").readText())}.getOrNull()
