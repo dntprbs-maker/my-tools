@@ -3,7 +3,7 @@ package kr.woos.minutes
 import android.app.*
 import android.content.*
 import android.content.pm.ServiceInfo
-import android.media.MediaRecorder
+import android.media.*
 import android.os.*
 import java.io.File
 
@@ -14,7 +14,7 @@ class Session:Service() {
         @Volatile var status=""
         var since=0L
     }
-    private var mic:MediaRecorder?=null
+    @Volatile private var live:Live?=null
     private var lock:PowerManager.WakeLock?=null
     override fun onBind(i:Intent?)=null
     private fun foreground(rec:Boolean) {
@@ -35,10 +35,7 @@ class Session:Service() {
             if(i?.action=="stop") {
                 if(!recording) return START_NOT_STICKY
                 recording=false
-                mic!!.stop()
-                mic!!.release()
-                mic=null
-                process()
+                status="남은 음성 처리 중"
             } else if(active==0L) {
                 val retry=i?.getLongExtra("retry",0)?:0L
                 active=if(retry==0L) System.currentTimeMillis() else retry
@@ -46,22 +43,11 @@ class Session:Service() {
                 if(retry!=0L) process(i?.action=="summary",i?.getBooleanExtra("local",false)==true) else {
                     foreground(true)
                     check(filesDir.usableSpace>32_000_000)
-                    mic=MediaRecorder()
-                    mic!!.apply {
-                        setAudioSource(MediaRecorder.AudioSource.MIC)
-                        setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-                        setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-                        setAudioChannels(1)
-                        setAudioSamplingRate(16000)
-                        setAudioEncodingBitRate(64000)
-                        setOutputFile(File(space(),"$active.m4a"))
-                        setOnErrorListener{_,_,_->finishWork("녹음 중단 · 저장 공간과 마이크를 확인하세요.")}
-                        prepare()
-                        start()
-                    }
+                    val file=File(space(),"$active.m4a")
                     since=SystemClock.elapsedRealtime()
                     status=""
                     recording=true
+                    Thread { capture(file) }.start()
                 }
             }
         } catch(e:Exception) {
@@ -69,6 +55,40 @@ class Session:Service() {
             finishWork("녹음을 처리하지 못했습니다. 권한과 저장 공간을 확인하세요.")
         }
         return START_NOT_STICKY
+    }
+    @android.annotation.SuppressLint("MissingPermission")
+    private fun capture(file:File){
+        val handler=Handler(mainLooper)
+        try{
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO)
+            val mic=AudioRecord.Builder().setAudioSource(MediaRecorder.AudioSource.MIC)
+                .setAudioFormat(AudioFormat.Builder().setSampleRate(16000)
+                    .setChannelMask(AudioFormat.CHANNEL_IN_MONO).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
+                .setBufferSizeInBytes(64000).build()
+            try{
+                Aac(file).use{encoder->
+                    encoder.start()
+                    val worker=Live(this,file){if(!recording)status=it}
+                    live=worker
+                    val data=ShortArray(1024)
+                    mic.startRecording()
+                    check(mic.recordingState==AudioRecord.RECORDSTATE_RECORDING)
+                    do{
+                        val n=mic.read(data,0,data.size)
+                        check(n>0)
+                        encoder.write(data,n)
+                        worker.send(data,n)
+                    }while(recording)
+                    mic.stop()
+                    encoder.write(data,0)
+                }
+            }finally{mic.release()}
+            live?.finish()
+            handler.post{if(live!=null)process()}
+        }catch(e:Exception){
+            android.util.Log.e("Minutes","capture",e)
+            handler.post{finishWork("녹음 중단 · 마이크와 저장 공간을 확인하세요.")}
+        }
     }
     private fun process(manual:Boolean=false,local:Boolean=false) {
         foreground(false)
@@ -81,7 +101,7 @@ class Session:Service() {
             val brief=File(dir,"$id.brief")
             val message=try {
                 val result=if(manual)org.json.JSONArray(transcript.readText()) else {
-                    val rows=analyze(assets,File(dir,"$id.m4a").path){ status=it }
+                    val rows=live?.let{runCatching{it.await()}.getOrNull()} ?: analyze(assets,File(dir,"$id.m4a").path){ status=it }
                     if(sync){Journal(dir).create(id,rows);queue()}
                     else transcript.safeWrite(rows.toString())
                     rows
@@ -108,7 +128,7 @@ class Session:Service() {
         stopSelf()
     }
     override fun onDestroy() {
-        mic?.release()
+        live?.cancel();live=null
         lock?.let{if(it.isHeld) it.release()}
         recording=false
         active=0L

@@ -1,0 +1,4 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<application android:label="회의수첩 시험" xmlns:tools="http://schemas.android.com/tools" tools:replace="android:label">
+<activity android:name=".Bench" android:exported="true"/>
+</application></manifest>

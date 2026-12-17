@@ -8,7 +8,7 @@ import org.json.*
 import kotlin.math.sqrt
 
 // Decode one bounded window at a time, even for multi-hour sessions.
-private fun windows(path:String, consume:(FloatArray,Int)->Unit) {
+internal fun windows(path:String, consume:(FloatArray,Int)->Unit) {
     val ex=MediaExtractor()
     try {
         ex.setDataSource(path)
@@ -19,7 +19,7 @@ private fun windows(path:String, consume:(FloatArray,Int)->Unit) {
             codec.configure(fmt,null,null,0)
             codec.start()
             val info=MediaCodec.BufferInfo()
-            val samples=FloatArray(16000*180)
+            val samples=FloatArray(16000*WINDOW)
             var n=0
             var offset=0
             var ended=false
@@ -44,7 +44,7 @@ private fun windows(path:String, consume:(FloatArray,Int)->Unit) {
                         samples[n++]=pcm.get()/32768f
                         if(n==samples.size) {
                             consume(samples,offset)
-                            offset+=180
+                            offset+=WINDOW
                             n=0
                         }
                     }
@@ -66,6 +66,12 @@ private fun similarity(x:FloatArray,y:FloatArray):Double {
 }
 
 fun analyze(assets:AssetManager,path:String,progress:(String)->Unit):JSONArray {
+    return analyzeStream(assets,progress){consume->windows(path,consume)}
+}
+
+internal const val WINDOW=30
+internal fun analyzeStream(assets:AssetManager,progress:(String)->Unit,
+                           feed:((FloatArray,Int)->Unit)->Unit):JSONArray {
     val rows=JSONArray()
     val voices=mutableListOf<FloatArray>()
     val emb=SpeakerEmbeddingExtractorConfig(model="speaker.onnx",numThreads=2)
@@ -80,7 +86,7 @@ fun analyze(assets:AssetManager,path:String,progress:(String)->Unit):JSONArray {
             model="model.int8.onnx",language="auto",useInverseTextNormalization=true),
             tokens="tokens.txt",numThreads=3,modelType="sense_voice")))
     try {
-        windows(path) { wave,offset ->
+        feed { wave,offset ->
             progress("화자 구분 중  ·  "+offset/60+"분부터")
             data class Turn(val start:Float,var end:Float,val speaker:Int)
             val segments=mutableListOf<Turn>()

@@ -295,7 +295,7 @@ class Home:Activity() {
         }else if(rec){
             timer=label("00:00:00",32,red,true,Color.WHITE).apply{gravity=Gravity.CENTER}
             label("녹음 중 · 빨간 정지 버튼을 누르면 회의록을 만듭니다.",16,ink,true)
-            label("화면을 꺼도 계속 녹음됩니다.",14,muted)
+            label("녹음하면서 화자를 구분하고 받아씁니다. 화면을 꺼도 녹음됩니다.",14,muted)
             listMeetings(false)
         } else {
             label("회의록 작성 중",23,ink,true)
