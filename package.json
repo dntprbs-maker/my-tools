@@ -1,8 +1,0 @@
-{
-  "name": "woos-web-tools",
-  "private": true,
-  "packageManager": "npm@10.9.2",
-  "workspaces": [
-    "ai-usage-calculator/data"
-  ]
-}
