@@ -1,5 +1,4 @@
 {
-  "ignoreCommand": "bash .github/vercel-ignore.sh",
   "routes": [
     {
       "src": "^/aircon-estimate-calculator(?:-flex)?(?:/.*)?$",
@@ -9,5 +8,12 @@
     {
       "handle": "filesystem"
     }
-  ]
+  ],
+  "git": {
+    "deploymentEnabled": {
+      "**": false,
+      "web-production": true,
+      "web-preview/**": true
+    }
+  }
 }
