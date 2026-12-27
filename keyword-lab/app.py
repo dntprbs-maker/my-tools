@@ -41,16 +41,21 @@ def ads(q):
     data=fetch('https://api.naver.com/keywordstool',dict(hintKeywords=''.join(q.split()),showDetail=1),headers)
     return [row(v['relKeyword'],v['monthlyPcQcCnt'],v['monthlyMobileQcCnt']) for v in data['keywordList'][:12]]
 
-def recent(k):
-    cutoff=(datetime.now(timezone(timedelta(hours=9)))-timedelta(days=29)).strftime('%Y%m%d')
-    headers={'X-Naver-Client-Id':os.environ['NAVER_CLIENT_ID'],'X-Naver-Client-Secret':os.environ['NAVER_CLIENT_SECRET']}
+def recent(k, today=None):
+    today=today or datetime.now(timezone(timedelta(hours=9)))
+    limited=today.strftime('%Y%m%d')>='20270125'
+    size=20 if limited else 100
+    cutoff=(today-timedelta(days=29)).strftime('%Y%m%d')
+    headers={'X-NCP-APIGW-API-KEY-ID':os.environ['NAVER_CLIENT_ID'],'X-NCP-APIGW-API-KEY':os.environ['NAVER_CLIENT_SECRET']}
     n=0
-    for start in range(1,1001,100):
-        items=fetch('https://openapi.naver.com/v1/search/blog.json',dict(query=k,start=start,display=100,sort='date'),headers)['items']
+    for start in range(1,size*10+1,size):
+        items=fetch('https://naverapihub.apigw.ntruss.com/search/v1/blog',dict(query=k,start=start,display=size,format='json',sort='sim' if limited else 'date'),headers)['items']
         for v in items:
-            if v['postdate']<cutoff: return n
+            if v['postdate']<cutoff:
+                if limited: continue
+                return n
             n+=1
-        if len(items)<100: return n
+        if len(items)<size: return n
     return None
 
 @lru_cache(100)
