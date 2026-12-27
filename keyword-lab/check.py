@@ -68,5 +68,9 @@ with isolated_server() as url, sync_playwright() as w:
     p.select_option('#sort','growth')
     assert p.locator('tbody tr').first.inner_text().startswith('커피')
     assert '36.4%' in p.inner_text('tbody') and '-15%' in p.inner_text('tbody')
+    with p.expect_download() as report:
+        p.click('#save')
+    data=app.imported(report.value.path().read_text('utf-8-sig'))
+    assert [r['growth'] for r in data]==[36.4,-15]
     print('OK')
     b.close()

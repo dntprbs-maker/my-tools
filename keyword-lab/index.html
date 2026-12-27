@@ -116,8 +116,8 @@ scan.onclick=async()=>{
  if(current&&batch.length===rows.length)recordPicks(current,batch);busy=false;msg.textContent=info+' · 분석 '+(batch.length-fail)+'개 / 실패 '+fail+'개';sort.value='ratio';render()
 };
 save.onclick=()=>{
- const quote=v=>'"'+String(v??'').replace(/^[=+@-]/,"'$&").replaceAll('"','""')+'"';
- const csv=['키워드,PC,모바일,발행량,월검색량,기회지수,제목일치',...view.map(r=>[r.k,r.p,r.m,r.b,r.total,r.score,r.match].map(quote).join(','))];
+ const quote=v=>'"'+(typeof v==='number'?String(v):String(v??'').replace(/^[=+@-]/,"'$&")).replaceAll('"','""')+'"';
+ const csv=['키워드,PC,모바일,발행량,월검색량,기회지수,제목일치,검색증감(% 단위)',...view.map(r=>[r.k,r.p,r.m,r.b,r.total,r.score,r.match,r.growth].map(quote).join(','))];
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+csv.join('\r\n')],{type:'text/csv'}));a.download=new Date().toLocaleDateString('sv-SE').replaceAll('-','').slice(2)+' 키워드 분석.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)
 };
 render();drawWatch();

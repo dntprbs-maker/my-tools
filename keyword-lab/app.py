@@ -29,8 +29,13 @@ def imported(s):
         if not a or not any(x.strip() for x in a): continue
         k=a[0].strip().lstrip('\ufeff')
         if k in ('키워드','연관키워드','검색어'): continue
-        if not k or len(k)>80 or len(a) not in (4,7) or len(rows)>=2000: raise ValueError
+        if not k or len(k)>80 or len(a) not in (4,7,8) or len(rows)>=2000: raise ValueError
         rows[k]=row(k,*a[1:4])
+        if len(a)==8 and a[7].strip():
+            value=a[7].strip().removesuffix('%')
+            if not re.fullmatch(r'-?[0-9]{1,12}(?:[.][0-9]+)?',value) or float(value)<-100:
+                raise ValueError
+            rows[k]['growth']=float(value)
     if not rows: raise ValueError
     return list(rows.values())
 
@@ -139,8 +144,8 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(json.dumps(result).encode(),'application/json')
 
 if __name__=='__main__':
-    server=ThreadingHTTPServer(('127.0.0.1',18763),Handler)
-    address='http://127.0.0.1:18763'
+    server=ThreadingHTTPServer(('127.0.0.1',18765),Handler)
+    address='http://127.0.0.1:18765'
     print(address,flush=True)
     if not os.getenv('NO_BROWSER'): webbrowser.open(address)
     server.serve_forever()
