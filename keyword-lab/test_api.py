@@ -13,6 +13,9 @@ class Metrics(unittest.TestCase):
             key: 'test' for key in ('NAVER_AD_SECRET','NAVER_AD_KEY',
                 'NAVER_AD_CUSTOMER','NAVER_CLIENT_ID','NAVER_CLIENT_SECRET')
         }))
+        self.enterContext(patch.dict(app.os.environ,KEYWORD_AD_MANAGEMENT='1'))
+        self.enterContext(patch.object(app,'urlopen'))
+        self.enterContext(patch.object(app.json,'load',return_value={'results':[]}))
         self.fetch = self.enterContext(patch.object(app,'fetch'))
         now = datetime.now(timezone(timedelta(hours=9)))
         self.day = lambda days: {'postdate': (now-timedelta(days=days)).strftime('%Y%m%d')}
@@ -65,3 +68,18 @@ class Metrics(unittest.TestCase):
         result=app.search('카페',1)
         self.assertEqual([r['b'] for r in result['rows']],[0,1])
         self.assertTrue(all(r['total'] is None for r in result['rows']))
+
+    def test_growth(self):
+        end=datetime.now(timezone(timedelta(hours=9))).date()-timedelta(days=1)
+        data=[dict(period=str(end-timedelta(days=i)),ratio=30 if i<14 else 20) for i in range(28)]
+        app.json.load.return_value={'results':[dict(title='커피',data=data),dict(title='꽃',data=data[:-1])]}
+        rows=[app.row('커피'),app.row('꽃')]
+        app.trends(rows)
+        self.assertEqual(rows[0]['growth'],50)
+        self.assertNotIn('growth',rows[1])
+
+    def test_blog_only(self):
+        with patch.dict(app.os.environ,KEYWORD_AD_MANAGEMENT='0'), patch.object(app,'ads') as ad:
+            self.fetch.side_effect=[{'items':[[]]},{'items':[]}]
+            app.search('홈카페',2)
+            ad.assert_not_called()

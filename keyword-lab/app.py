@@ -58,15 +58,38 @@ def recent(k, today=None):
         if len(items)<size: return n
     return None
 
+def trends(rows):
+    end=datetime.now(timezone(timedelta(hours=9))).date()-timedelta(days=1)
+    start=end-timedelta(days=27)
+    headers={'X-NCP-APIGW-API-KEY-ID':os.environ['NAVER_CLIENT_ID'],
+             'X-NCP-APIGW-API-KEY':os.environ['NAVER_CLIENT_SECRET'],'Content-Type':'application/json'}
+    for offset in range(0,len(rows),5):
+        group=rows[offset:offset+5]
+        body=dict(startDate=str(start),endDate=str(end),timeUnit='date',
+                  keywordGroups=[dict(groupName=r['k'],keywords=[r['k']]) for r in group])
+        req=Request('https://naverapihub.apigw.ntruss.com/search-trend/v1/search',
+                    data=json.dumps(body).encode(),headers=headers)
+        with urlopen(req,timeout=7) as f:
+            results={v['title']:v['data'] for v in json.load(f)['results']}
+        for r in group:
+            days={v['period']:float(v['ratio']) for v in results.get(r['k'],[])}
+            series=[days.get(str(start+timedelta(days=i))) for i in range(28)]
+            if None not in series and sum(series[:14])>0:
+                r['growth']=round(100*(sum(series[14:])/sum(series[:14])-1),1)
+
 @lru_cache(100)
 def search(q,period):
     notes=[]
-    try:
-        rows=ads(q)
-        if not rows: raise ValueError
-        source='네이버 검색광고'
-    except Exception as e:
-        notes.append('검색광고 키 미설정' if isinstance(e,KeyError) else '검색광고 조회 실패')
+    if os.getenv('KEYWORD_AD_MANAGEMENT')=='1':
+        try:
+            rows=ads(q)
+            if not rows: raise ValueError
+            source='네이버 검색광고'
+        except Exception:
+            notes.append('검색광고 조회 실패')
+    else:
+        notes.append('블로그용 · 월 검색량은 자료 가져오기 이용')
+    if notes:
         data=fetch('https://ac.search.naver.com/nx/ac',dict(q=q,con=0,frm='nv',ans=2,r_format='json',q_enc='UTF-8',r_enc='UTF-8',st=100))
         rows=[row(k) for k in dict.fromkeys([q]+[v[0] for v in data['items'][0] if v])]
         source='네이버 자동완성'
@@ -76,7 +99,9 @@ def search(q,period):
             except Exception:
                 notes.append('발행량 일부 조회 실패')
                 break
-    else: notes.append('블로그 API 키 미설정')
+        try: trends(rows)
+        except Exception: notes.append('검색 추세 조회 실패')
+    else: notes.append('블로그·추세 API 미연결')
     return dict(rows=rows,source=source,notes=' · '.join(notes))
 
 @lru_cache(100)
