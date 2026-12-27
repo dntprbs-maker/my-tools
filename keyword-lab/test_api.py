@@ -27,8 +27,12 @@ class Metrics(unittest.TestCase):
     def test_end_to_end(self):
         with patch.object(app,'datetime') as clock:
             clock.now.return_value=datetime(2026,12,27)
-            self.fetch.side_effect=[self.ad,{'items':[{'postdate':'20261227'}]*100},
-                {'items':[{'postdate':'20261128'},{'postdate':'20261127'}]}, {'items':[]}]
+            def reply(url,params,headers):
+                if 'hintKeywords' in params: return self.ad
+                if params['query']=='카페창업견적': return {'items':[]}
+                if params['start']==1: return {'items':[{'postdate':'20261227'}]*100}
+                return {'items':[{'postdate':'20261128'},{'postdate':'20261127'}]}
+            self.fetch.side_effect=reply
             result = app.search('카페 창업',1)
         self.assertEqual(result['notes'],'')
         first, second = result['rows']
@@ -37,9 +41,9 @@ class Metrics(unittest.TestCase):
         self.assertIsNone(second['score'])
         calls = self.fetch.call_args_list
         self.assertEqual(calls[0].args[1]['hintKeywords'],'카페창업')
-        self.assertEqual([c.args[1]['start'] for c in calls[1:]],[1,101,1])
+        self.assertCountEqual([c.args[1]['start'] for c in calls[1:]],[1,901,101,1])
         self.assertEqual(app.search('카페 창업',1),result)
-        self.assertEqual(self.fetch.call_count,4)
+        self.assertEqual(self.fetch.call_count,5)
 
     def test_hub(self):
         self.fetch.return_value={'items':[{'postdate':'20250101'},{'postdate':'20270124'}]}
@@ -53,8 +57,8 @@ class Metrics(unittest.TestCase):
 
     def test_truncation(self):
         self.fetch.return_value={'items':[self.day(1)]*100}
-        self.assertIsNone(app.recent('카페'))
-        self.assertEqual(self.fetch.call_count,10)
+        self.assertIsNone(app.recent('카페',datetime.now(timezone(timedelta(hours=9))).replace(year=2025,month=12,day=27)))
+        self.assertEqual(self.fetch.call_count,2)
 
     def test_outage(self):
         self.fetch.side_effect=[self.ad,TimeoutError()]
@@ -73,9 +77,10 @@ class Metrics(unittest.TestCase):
         end=datetime.now(timezone(timedelta(hours=9))).date()-timedelta(days=1)
         data=[dict(period=str(end-timedelta(days=i)),ratio=30 if i<14 else 20) for i in range(28)]
         app.json.load.return_value={'results':[dict(title='커피',data=data),dict(title='꽃',data=data[:-1])]}
-        rows=[app.row('커피'),app.row('꽃')]
+        rows=[app.row('커피',b=9),app.row('꽃')]
         app.trends(rows)
         self.assertEqual(rows[0]['growth'],50)
+        self.assertEqual(rows[0]['relative'],10)
         self.assertNotIn('growth',rows[1])
 
     def test_blog_only(self):

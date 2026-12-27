@@ -3,7 +3,7 @@ import webbrowser
 from pathlib import Path
 import runpy
 
-url='http://127.0.0.1:18765/'
+url='http://127.0.0.1:18766/'
 try:
     with urlopen(url, timeout=2) as r:
         if '키워드 나침반' in r.read().decode('utf8'):

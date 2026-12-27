@@ -19,10 +19,12 @@ from unittest.mock import patch
 assert app.row('a','< 10',100,1)['score'] is None
 with patch.dict(app.os.environ, NAVER_CLIENT_ID="test",NAVER_CLIENT_SECRET="test"), patch.object(app,'fetch',return_value={'items':[{'postdate':'20990101'},{'postdate':'20000101'}]}):
     assert app.recent('a')==1
+live=app.os.getenv('TEST_LIVE_HUB')=='1'
+if live: app.load_hub()
 with isolated_server() as url, sync_playwright() as w:
     b=w.chromium.launch(channel='chrome')
     p=b.new_page()
-    p.set_default_timeout(8000)
+    p.set_default_timeout(90000 if live else 12000)
     p.on('pageerror',lambda e:print(str(e)))
     p.goto(url)
     assert '검색 증감' in p.inner_text('thead')
@@ -33,9 +35,12 @@ with isolated_server() as url, sync_playwright() as w:
         p.press('#query','Enter')
         p.wait_for_function('k=>rows.length>1&&rows[0].k===k',arg=k)
         assert p.evaluate('document.documentElement.scrollWidth<=innerWidth')
+        if live:
+            print(k,p.evaluate('rows.map(r=>[r.k,r.b,r.growth,r.demand,r.relative,r.capped])'))
+            assert p.evaluate('rows.some(r=>r.growth!=null)&&rows.some(r=>r.b!=null||r.capped)')
         p.click('tbody button')
         p.wait_for_selector('#titles a')
-        print(k,p.evaluate('[rows.length,rows[0].match]'))
+        print(k,p.evaluate('[rows.length,view[0].match]'))
         p.keyboard.press('Escape')
     p.get_by_role('button',name='자료 가져오기',exact=True).click()
     p.fill('#data','꽃집,100,50,9\n커피,10,70,0\n캠핑,,20,1')

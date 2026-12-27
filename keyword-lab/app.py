@@ -5,6 +5,10 @@ from datetime import datetime, timedelta, timezone
 from urllib.request import Request, urlopen
 from urllib.parse import urlencode
 from functools import lru_cache
+from concurrent.futures import ThreadPoolExecutor
+from threading import Lock
+
+request_lock=Lock()
 
 def fetch(url, params, headers=None, raw=False):
     with urlopen(Request(url+'?'+urlencode(params),headers=headers or {}),timeout=7) as f:
@@ -29,9 +33,15 @@ def imported(s):
         if not a or not any(x.strip() for x in a): continue
         k=a[0].strip().lstrip('\ufeff')
         if k in ('키워드','연관키워드','검색어'): continue
-        if not k or len(k)>80 or len(a) not in (4,7,8) or len(rows)>=2000: raise ValueError
+        if not k or len(k)>80 or len(a) not in (4,7,8,10) or len(rows)>=2000: raise ValueError
         rows[k]=row(k,*a[1:4])
-        if len(a)==8 and a[7].strip():
+        if len(a)==10:
+            if a[8]:
+                if not re.fullmatch(r'[0-9]{1,12}(?:[.][0-9]+)?',a[8]): raise ValueError
+                rows[k]['demand']=float(a[8])
+                if rows[k]['b'] is not None: rows[k]['relative']=round(float(a[8])/(rows[k]['b']+1),5)
+            if a[9] in ('한도','1000+') and rows[k]['b'] is None: rows[k]['capped']=a[9]
+        if len(a)>=8 and a[7].strip():
             value=a[7].strip().removesuffix('%')
             if not re.fullmatch(r'-?[0-9]{1,12}(?:[.][0-9]+)?',value) or float(value)<-100:
                 raise ValueError
@@ -53,8 +63,16 @@ def recent(k, today=None):
     cutoff=(today-timedelta(days=29)).strftime('%Y%m%d')
     headers={'X-NCP-APIGW-API-KEY-ID':os.environ['NAVER_CLIENT_ID'],'X-NCP-APIGW-API-KEY':os.environ['NAVER_CLIENT_SECRET']}
     n=0
+    def page(start):
+        with request_lock: time.sleep(0.065)
+        return fetch('https://naverapihub.apigw.ntruss.com/search/v1/blog',dict(query=k,start=start,display=size,format='json',sort='sim' if limited else 'date'),headers)['items']
+    last=None
     for start in range(1,size*10+1,size):
-        items=fetch('https://naverapihub.apigw.ntruss.com/search/v1/blog',dict(query=k,start=start,display=size,format='json',sort='sim' if limited else 'date'),headers)['items']
+        if not limited and start==101:
+            last=page(901)
+            if len(last)==100 and last[-1]['postdate']>=cutoff:
+                return None
+        items=last if start==901 else page(start)
         for v in items:
             if v['postdate']<cutoff:
                 if limited: continue
@@ -68,17 +86,22 @@ def trends(rows):
     start=end-timedelta(days=27)
     headers={'X-NCP-APIGW-API-KEY-ID':os.environ['NAVER_CLIENT_ID'],
              'X-NCP-APIGW-API-KEY':os.environ['NAVER_CLIENT_SECRET'],'Content-Type':'application/json'}
-    for offset in range(0,len(rows),5):
-        group=rows[offset:offset+5]
+    for offset in range(1,max(2,len(rows)),4):
+        group=rows[:1]+rows[offset:offset+4]
         body=dict(startDate=str(start),endDate=str(end),timeUnit='date',
                   keywordGroups=[dict(groupName=r['k'],keywords=[r['k']]) for r in group])
         req=Request('https://naverapihub.apigw.ntruss.com/search-trend/v1/search',
                     data=json.dumps(body).encode(),headers=headers)
         with urlopen(req,timeout=7) as f:
             results={v['title']:v['data'] for v in json.load(f)['results']}
+        anchor=sum(float(v['ratio']) for v in results.get(rows[0]['k'],[]))
         for r in group:
             days={v['period']:float(v['ratio']) for v in results.get(r['k'],[])}
             series=[days.get(str(start+timedelta(days=i))) for i in range(28)]
+            if anchor and len(results[rows[0]['k']])==28 and None not in series:
+                r['demand']=round(100*sum(series)/anchor,3)
+                if r['b'] is not None:
+                    r['relative']=round(r['demand']/(r['b']+1),5)
             if None not in series and sum(series[:14])>0:
                 r['growth']=round(100*(sum(series[14:])/sum(series[:14])-1),1)
 
@@ -99,11 +122,15 @@ def search(q,period):
         rows=[row(k) for k in dict.fromkeys([q]+[v[0] for v in data['items'][0] if v])]
         source='네이버 자동완성'
     if os.getenv('NAVER_CLIENT_ID') and os.getenv('NAVER_CLIENT_SECRET'):
-        for i,r in enumerate(rows):
-            try: rows[i]=row(r['k'],r['p'],r['m'],recent(r['k']))
-            except Exception:
-                notes.append('발행량 일부 조회 실패')
-                break
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            jobs=[pool.submit(recent,r['k']) for r in rows]
+            for i,(job,r) in enumerate(zip(jobs,rows)):
+                try:
+                    rows[i]=row(r['k'],r['p'],r['m'],job.result())
+                    if rows[i]['b'] is None:
+                        rows[i]['capped']='1000+' if datetime.now(timezone(timedelta(hours=9))).strftime('%Y%m%d')<'20270125' else '한도'
+                except Exception:
+                    if '발행량 일부 조회 실패' not in notes: notes.append('발행량 일부 조회 실패')
         try: trends(rows)
         except Exception: notes.append('검색 추세 조회 실패')
     else: notes.append('블로그·추세 API 미연결')
@@ -143,9 +170,21 @@ class Handler(BaseHTTPRequestHandler):
             result={'error':'키워드, PC, 모바일, 발행량 순서로 4열을 확인하세요. 최대 2,000행입니다.' if self.path=='/import' else '조회하지 못했습니다. 검색어와 연결 상태를 확인하세요.'}
         self.reply(json.dumps(result).encode(),'application/json')
 
+def load_hub():
+    if os.getenv('NAVER_CLIENT_ID') and os.getenv('NAVER_CLIENT_SECRET'): return
+    try:
+        import win32cred
+        item=win32cred.CredRead('KeywordCompass/NaverHub',1)
+        key,secret=item['UserName'],item['CredentialBlob'].decode('utf-16-le')
+        os.environ.update(NAVER_CLIENT_ID=key,NAVER_CLIENT_SECRET=secret)
+    except ImportError: return
+    except Exception as exc:
+        if getattr(exc,'winerror',0)!=1168: raise
+
 if __name__=='__main__':
-    server=ThreadingHTTPServer(('127.0.0.1',18765),Handler)
-    address='http://127.0.0.1:18765'
+    load_hub()
+    server=ThreadingHTTPServer(('127.0.0.1',18766),Handler)
+    address='http://127.0.0.1:18766'
     print(address,flush=True)
     if not os.getenv('NO_BROWSER'): webbrowser.open(address)
     server.serve_forever()
