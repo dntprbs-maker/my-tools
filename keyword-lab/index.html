@@ -6,6 +6,9 @@
 <header><strong><b>◈</b> 키워드 나침반</strong><button onclick="sheet.showModal()">자료 가져오기</button></header>
 <main><section><h1>어떤 주제로 글을 쓸까요?</h1><p>업종이나 상품을 입력하고 연관어와 검색 결과를 비교하세요.</p>
 <form id="searchForm"><input id="region" placeholder="지역 (선택)" maxlength=22 aria-label="지역"><input id="query" placeholder="예) 반려견 간식" required maxlength=55 aria-label="검색어"><button class=blue>연관어 찾기</button></form><div id=chips></div></section>
+<article><div class=line><strong>오늘의 추천</strong><button id="watch" disabled>현재 검색어로 설정</button></div>
+<small id="watchInfo"></small><div id="pick"></div>
+<small>설정하면 이 브라우저에 검색어와 추천 결과를 저장하고 매일 처음 열 때 네이버에서 갱신합니다. 해제하면 저장된 추천도 지웁니다.</small></article>
 <article><div class=line><h2 id=heading>키워드 비교</h2><div><button id=scan>제목 경쟁 분석</button> <button id=save>CSV 저장</button></div></div>
 <div id=msg role=status></div><div id=summary></div>
 <div class=line><input id=filter placeholder="결과에서 찾기" aria-label="결과 필터"><select id=sort aria-label="정렬"><option value=score>기회지수 높은 순</option><option value=ratio>제목 일치율 낮은 순</option><option value=total>검색량 많은 순</option><option value=b>발행량 적은 순</option><option value=original>원래 순서</option></select></div>
@@ -38,14 +41,47 @@ function render(){
  const best=view.filter(r=>r.score>0).sort((a,b)=>b.score-a.score)[0];
  const low=view.filter(r=>r.list?.length>=5).sort((a,b)=>a.ratio-b.ratio)[0];
  $('summary').textContent=best?'기회지수 1위  ·  '+best.k+'  /  '+best.score:low?'제목 일치율 최소  ·  '+low.k+'  /  '+low.match:rows.length?'제목 경쟁 분석으로 현재 목록의 첫 12개를 비교하세요.':'위에서 검색하거나 자료를 가져오세요.';
- save.disabled=!view.length;scan.disabled=!view.length||busy
+ $('watch').disabled=!watched()&&(!current||busy);save.disabled=!view.length;scan.disabled=!view.length||busy
 }
-let busy=false;
+let busy=false,current='',watchKey='compass.daily.v1';
+const today=()=>new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Seoul'});
+const watched=()=>JSON.parse(localStorage.getItem(watchKey)||'null');
+function drawWatch(){
+ const w=watched();
+ $('watch').disabled=!w&&!current;
+ $('watch').textContent=w?'추천 해제':'현재 검색어로 설정';
+ $('watchInfo').textContent=w?w.q+' · '+(w.date||'분석 준비 중'):current?current+' · 아직 설정하지 않았습니다.':'검색 후 원하는 주제를 설정하세요.';
+ $('pick').replaceChildren();
+ if(!w)return;
+ for(const item of w.items){
+  const link=document.createElement('button');
+  link.textContent=item.k+' · '+item.reason;
+  link.onclick=()=>{region.value='';query.value=item.k;load('search',item.k)};
+  $('pick').append(link)
+ }
+ if(w.date&&!w.items.length)$('pick').textContent='비교할 검색량이나 제목 표본이 부족합니다.';
+}
+function recordPicks(q,batch){
+ const w=watched();if(w?.q!==q)return;
+ const measured=batch.filter(r=>r.score>0).sort((a,b)=>b.score-a.score);
+ const fallback=batch.filter(r=>r.list?.length>=5&&r.ratio<1).sort((a,b)=>a.ratio-b.ratio);
+ w.items=(measured.length?measured:fallback).slice(0,3).map(r=>({k:r.k,reason:measured.length?'기회지수 '+r.score:'제목 일치 '+r.match+' · 수요 미검증'}));
+ if(measured.length||batch.some(r=>r.list?.length))w.date=today();
+ localStorage.setItem(watchKey,JSON.stringify(w));drawWatch()
+}
+$('watch').onclick=()=>{
+ if(watched())localStorage.removeItem(watchKey);
+ else if(current){
+  localStorage.setItem(watchKey,JSON.stringify({q:current,items:[]}));
+  filter.value='';render();if(!busy)scan.click()
+ }
+ drawWatch()
+};
 async function load(path,q){
  const v=++version;busy=false;msg.textContent='자료를 확인하고 있습니다…';
  try{const d=await api(path,q);if(v!=version)return;
- rows=d.rows;filter.value='';sort.value=rows.some(r=>r.score!=null)?'score':'original';
- info=d.source+' · '+new Date().toLocaleTimeString('ko-KR')+'  '+d.notes;msg.textContent=info;sheet.close();render()
+ current=path==='search'?q:'';drawWatch();rows=d.rows;filter.value='';sort.value=rows.some(r=>r.score!=null)?'score':'original';
+ info=d.source+' · '+new Date().toLocaleTimeString('ko-KR')+'  '+d.notes;msg.textContent=info;sheet.close();render();if(current&&watched()?.q===current&&watched().date!==today())scan.click()
  }catch(e){msg.textContent=$('err').textContent=e.message+' 기존 결과를 유지합니다.';render()}
 }
 $('searchForm').onsubmit=e=>{e.preventDefault();if(query.value.trim())load('search',[region.value.trim(),query.value.trim()].join(' ').trim())};
@@ -76,13 +112,15 @@ scan.onclick=async()=>{
  try{await analyze(r)}catch{fail++}render()
  }
  if(v!=version)return;
- busy=false;msg.textContent=info+' · 분석 '+(batch.length-fail)+'개 / 실패 '+fail+'개';sort.value='ratio';render()
+ if(current&&batch.length===rows.length)recordPicks(current,batch);busy=false;msg.textContent=info+' · 분석 '+(batch.length-fail)+'개 / 실패 '+fail+'개';sort.value='ratio';render()
 };
 save.onclick=()=>{
  const quote=v=>'"'+String(v??'').replace(/^[=+@-]/,"'$&").replaceAll('"','""')+'"';
  const csv=['키워드,PC,모바일,발행량,월검색량,기회지수,제목일치',...view.map(r=>[r.k,r.p,r.m,r.b,r.total,r.score,r.match].map(quote).join(','))];
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+csv.join('\r\n')],{type:'text/csv'}));a.download=new Date().toLocaleDateString('sv-SE').replaceAll('-','').slice(2)+' 키워드 분석.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)
 };
-render()
+render();drawWatch();
+const saved=watched();
+if(saved){query.value=saved.q;if(saved.date!==today())load('search',saved.q);else msg.textContent='오늘의 추천을 불러왔습니다. 연관어 찾기로 전체 결과를 확인하세요.'}
 </script></html>
 
