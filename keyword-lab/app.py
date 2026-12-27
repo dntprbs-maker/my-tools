@@ -1,0 +1,116 @@
+import base64, csv, hashlib, hmac, html, io, json, os, re, time, webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from datetime import datetime, timedelta, timezone
+from urllib.request import Request, urlopen
+from urllib.parse import urlencode
+from functools import lru_cache
+
+def fetch(url, params, headers=None, raw=False):
+    with urlopen(Request(url+'?'+urlencode(params),headers=headers or {}),timeout=7) as f:
+        s=f.read().decode('utf8')
+        return s if raw else json.loads(s)
+
+def number(x):
+    s=str(x).strip().replace(',','')
+    if s in ('','None','-','미확인') or s.startswith('<'): return None
+    if not re.fullmatch('[0-9]{1,12}',s): raise ValueError
+    return int(s)
+
+def row(k,p=None,m=None,b=None):
+    p,m,b=map(number,(p,m,b))
+    total=None if None in (p,m) else p+m
+    score=None if None in (total,b) else round(total/(b+1),2)
+    return dict(k=k,p=p,m=m,b=b,total=total,score=score)
+
+def imported(s):
+    rows={}
+    for a in csv.reader(io.StringIO(s),delimiter='\t' if '\t' in s else ','):
+        if not a or not any(x.strip() for x in a): continue
+        k=a[0].strip().lstrip('\ufeff')
+        if k in ('키워드','연관키워드','검색어'): continue
+        if not k or len(k)>80 or len(a) not in (4,7) or len(rows)>=2000: raise ValueError
+        rows[k]=row(k,*a[1:4])
+    if not rows: raise ValueError
+    return list(rows.values())
+
+def ads(q):
+    ts=str(int(time.time()*1000))
+    sig=hmac.new(os.environ['NAVER_AD_SECRET'].encode(),(ts+'.GET./keywordstool').encode(),hashlib.sha256)
+    headers={'X-Timestamp':ts,'X-API-KEY':os.environ['NAVER_AD_KEY'],'X-Customer':os.environ['NAVER_AD_CUSTOMER'],'X-Signature':base64.b64encode(sig.digest()).decode()}
+    data=fetch('https://api.naver.com/keywordstool',dict(hintKeywords=''.join(q.split()),showDetail=1),headers)
+    return [row(v['relKeyword'],v['monthlyPcQcCnt'],v['monthlyMobileQcCnt']) for v in data['keywordList'][:12]]
+
+def recent(k):
+    cutoff=(datetime.now(timezone(timedelta(hours=9)))-timedelta(days=29)).strftime('%Y%m%d')
+    headers={'X-Naver-Client-Id':os.environ['NAVER_CLIENT_ID'],'X-Naver-Client-Secret':os.environ['NAVER_CLIENT_SECRET']}
+    n=0
+    for start in range(1,1001,100):
+        items=fetch('https://openapi.naver.com/v1/search/blog.json',dict(query=k,start=start,display=100,sort='date'),headers)['items']
+        for v in items:
+            if v['postdate']<cutoff: return n
+            n+=1
+        if len(items)<100: return n
+    return None
+
+@lru_cache(100)
+def search(q,period):
+    notes=[]
+    try:
+        rows=ads(q)
+        if not rows: raise ValueError
+        source='네이버 검색광고'
+    except Exception as e:
+        notes.append('검색광고 키 미설정' if isinstance(e,KeyError) else '검색광고 조회 실패')
+        data=fetch('https://ac.search.naver.com/nx/ac',dict(q=q,con=0,frm='nv',ans=2,r_format='json',q_enc='UTF-8',r_enc='UTF-8',st=100))
+        rows=[row(k) for k in dict.fromkeys([q]+[v[0] for v in data['items'][0] if v])]
+        source='네이버 자동완성'
+    if os.getenv('NAVER_CLIENT_ID') and os.getenv('NAVER_CLIENT_SECRET'):
+        for i,r in enumerate(rows):
+            try: rows[i]=row(r['k'],r['p'],r['m'],recent(r['k']))
+            except Exception:
+                notes.append('발행량 일부 조회 실패')
+                break
+    else: notes.append('블로그 API 키 미설정')
+    return dict(rows=rows,source=source,notes=' · '.join(notes))
+
+@lru_cache(100)
+def sample(q,period):
+    page=fetch('https://search.naver.com/search.naver',dict(where='blog',query=q),raw=True)
+    titles={}
+    for url,body in re.findall(r'<a [^>]*href="(https://blog.naver.com/[\w.-]+/\d+)"[^>]*>(.*?)</a>',page,re.S):
+        title=html.unescape(re.sub('<.*?>','',body)).replace('새 창 열림','').strip()
+        if not title or re.fullmatch(r'[\d. ]+([분일주개월년시간]+ 전)?',title): continue
+        titles.setdefault(url,title[:120])
+        if len(titles)==10: break
+    return list(titles.items())
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path!='/': return self.send_error(404)
+        self.reply(Path(__file__).with_name('index.html').read_bytes(),'text/html; charset=utf-8')
+    def reply(self,b,t):
+        self.send_response(200)
+        self.send_header('Content-Type',t)
+        self.send_header('Content-Length',str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+    def do_POST(self):
+        if self.headers.get('Origin')!=address or self.headers.get('Content-Type')!='application/json': return self.send_error(403)
+        try:
+            size=int(self.headers['Content-Length'])
+            if not 0<size<=1000000: raise ValueError
+            q=json.loads(self.rfile.read(size)).strip()
+            if self.path=='/import': result=dict(rows=imported(q),source='직접 입력',notes='')
+            elif not 0<len(q)<=80: raise ValueError
+            else: result={'/sample':sample,'/search':search}[self.path](q,int(time.time()/3600))
+        except Exception:
+            result={'error':'키워드, PC, 모바일, 발행량 순서로 4열을 확인하세요. 최대 2,000행입니다.' if self.path=='/import' else '조회하지 못했습니다. 검색어와 연결 상태를 확인하세요.'}
+        self.reply(json.dumps(result).encode(),'application/json')
+
+if __name__=='__main__':
+    server=ThreadingHTTPServer(('127.0.0.1',18763),Handler)
+    address='http://127.0.0.1:18763'
+    print(address,flush=True)
+    if not os.getenv('NO_BROWSER'): webbrowser.open(address)
+    server.serve_forever()

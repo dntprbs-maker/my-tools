@@ -1,0 +1,88 @@
+<!doctype html><html lang=ko><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>키워드 나침반</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6fa;color:#142440;font:15px/1.6 'Malgun Gothic',sans-serif}main,header{max-width:1120px;margin:auto;padding:22px}header,.line,form{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header,.line{justify-content:space-between}strong{font-size:19px}b,a{color:#125bd5}section,article{background:white;border:1px solid #dee5ef;border-radius:18px;margin-bottom:18px;padding:24px}section{background:#10284d;color:white;border:0;padding:32px}h1,h2,p{margin:0 0 12px}h1{font-size:clamp(23px,4vw,32px);letter-spacing:-1px}h2{font-size:19px}section p{color:#bdd1ef}input,button,select,textarea{font:inherit;border:1px solid #d6deeb;border-radius:9px;padding:9px 13px;background:white;color:#213963;max-width:100%}button{font-weight:bold;cursor:pointer}button:hover{background:#eaf1ff}button:disabled{opacity:.55;cursor:wait}.blue{background:#2465ec;color:white;border:0;padding:12px 22px}.blue:hover{background:#174dc1}form input{flex:1;min-width:140px;padding:11px}#region{flex:0 1 180px}small,#msg,summary{font-size:13px;color:#586c87}summary{cursor:pointer}table{width:100%;border-collapse:collapse;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}td,th{padding:13px 10px;border-bottom:1px solid #edf1f7}th{background:#f5f8fc;font-size:13px;color:#516887}td:first-child,th:first-child{text-align:left}td button{border:0;padding:2px;color:#155bc7}#grid{overflow:auto;margin:15px 0}dialog{border:0;border-radius:16px;width:min(600px,94vw);color:inherit}dialog::backdrop{background:#10204077}textarea{width:100%}#summary{background:#e7f7f2;color:#006953;padding:13px;border-radius:10px;margin:14px 0}#titles a{display:block;padding:9px 0;border-bottom:1px solid #eee;text-decoration:none}#chips button{background:transparent;border:none;color:#c6dcff;font-size:13px;padding:10px 8px 0}#chips button:hover{text-decoration:underline}
+@media(max-width:640px){main,header{padding:12px}article,section{padding:15px}#region,form button{flex:1 1 100%}td:first-child,th:first-child{position:sticky;left:0;background:white;white-space:normal;min-width:115px;overflow-wrap:anywhere}header button{font-size:13px}}
+</style>
+<header><strong><b>◈</b> 키워드 나침반</strong><button onclick="sheet.showModal()">자료 가져오기</button></header>
+<main><section><h1>어떤 주제로 글을 쓸까요?</h1><p>업종이나 상품을 입력하고 연관어와 검색 결과를 비교하세요.</p>
+<form id="searchForm"><input id="region" placeholder="지역 (선택)" maxlength=22 aria-label="지역"><input id="query" placeholder="예) 반려견 간식" required maxlength=55 aria-label="검색어"><button class=blue>연관어 찾기</button></form><div id=chips></div></section>
+<article><div class=line><h2 id=heading>키워드 비교</h2><div><button id=scan>제목 경쟁 분석</button> <button id=save>CSV 저장</button></div></div>
+<div id=msg role=status></div><div id=summary></div>
+<div class=line><input id=filter placeholder="결과에서 찾기" aria-label="결과 필터"><select id=sort aria-label="정렬"><option value=score>기회지수 높은 순</option><option value=ratio>제목 일치율 낮은 순</option><option value=total>검색량 많은 순</option><option value=b>발행량 적은 순</option><option value=original>원래 순서</option></select></div>
+<div id=grid><table><thead><tr><th>키워드 ↗</th><th>제목 일치</th><th>월 검색량</th><th>PC</th><th>모바일</th><th>30일 발행량</th><th>기회지수</th></tr></thead><tbody id=bodyRows></tbody></table></div>
+<details open><summary>숫자 읽는 법</summary><small>제목 일치는 네이버 블로그 검색에서 수집한 최대 10개 제목 중 검색어가 포함된 개수입니다. 공백은 무시합니다. 낮은 일치율은 검색 의도가 다른 경우에도 나타납니다. 키워드를 누르면 제목과 출처를 볼 수 있습니다.<br>기회지수 = 월 검색량 ÷ (최근 30일 발행량 + 1). 높을수록 새 글 대비 수요가 큽니다. 순위나 매출을 보장하지 않습니다. — 는 미조회, 10 미만으로 제공된 검색량 또는 1,000건 조회 한도를 넘긴 발행량입니다.</small></details></article>
+<small>검색과 제목 분석 시 해당 검색어가 네이버에 전달됩니다. 가져온 자료는 이 창에서만 유지됩니다. 새 분석 전에 필요한 결과를 저장하세요.</small></main>
+<dialog id=sheet><h2>검색 데이터 가져오기</h2><p>키워드, PC 검색량, 모바일 검색량, 30일 발행량 순서로 엑셀에서 4열을 복사하거나 UTF-8 CSV를 선택하세요. 모르는 값은 비워 두세요.</p><input id=file type=file accept=".csv,.tsv,.txt"><textarea id=data rows=8 placeholder="예시&#10;원두,120,350,27"></textarea><p id=err></p><div class=line><button onclick="sheet.close()">취소</button><button id=apply class=blue>가져와 비교하기</button></div></dialog>
+<dialog id=detail><div class=line><h2 id=term></h2><button onclick="detail.close()">닫기</button></div><div id=titles></div></dialog>
+<script>
+const $=id=>document.getElementById(id);
+const [region,query,filter,sort,scan,save,sheet,detail,msg]=['region','query','filter','sort','scan','save','sheet','detail','msg'].map($);
+let rows=[],view=[],version=0,info='';
+const norm=s=>s.toLowerCase().replace(/\s/g,'');
+async function api(path,q){
+ const r=await fetch('/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(q)});
+ if(!r.ok)throw Error('서버 연결을 확인하세요.');
+ const d=await r.json();if(d.error)throw Error(d.error);return d
+}
+function render(){
+ const key=sort.value;
+ view=rows.filter(r=>norm(r.k).includes(norm(filter.value)));
+ if(key!='original')view.sort((a,b)=>a[key]==null?Number(b[key]!=null):b[key]==null?-1:(a[key]-b[key])*(['ratio','b'].includes(key)?1:-1));
+ $('heading').textContent='키워드 비교 · '+view.length+'개';
+ $('bodyRows').replaceChildren();
+ for(const r of view){
+ const tr=$('bodyRows').insertRow(),btn=document.createElement('button');
+ btn.textContent=r.k+' ↗';btn.onclick=()=>show(r);tr.insertCell().append(btn);
+ for(const v of [r.match,r.total,r.p,r.m,r.b,r.score])tr.insertCell().textContent=v?.toLocaleString('ko-KR')??'—'
+ }
+ const best=view.filter(r=>r.score>0).sort((a,b)=>b.score-a.score)[0];
+ const low=view.filter(r=>r.list?.length>=5).sort((a,b)=>a.ratio-b.ratio)[0];
+ $('summary').textContent=best?'기회지수 1위  ·  '+best.k+'  /  '+best.score:low?'제목 일치율 최소  ·  '+low.k+'  /  '+low.match:rows.length?'제목 경쟁 분석으로 현재 목록의 첫 12개를 비교하세요.':'위에서 검색하거나 자료를 가져오세요.';
+ save.disabled=!view.length;scan.disabled=!view.length||busy
+}
+let busy=false;
+async function load(path,q){
+ const v=++version;busy=false;msg.textContent='자료를 확인하고 있습니다…';
+ try{const d=await api(path,q);if(v!=version)return;
+ rows=d.rows;filter.value='';sort.value=rows.some(r=>r.score!=null)?'score':'original';
+ info=d.source+' · '+new Date().toLocaleTimeString('ko-KR')+'  '+d.notes;msg.textContent=info;sheet.close();render()
+ }catch(e){msg.textContent=$('err').textContent=e.message+' 기존 결과를 유지합니다.';render()}
+}
+$('searchForm').onsubmit=e=>{e.preventDefault();if(query.value.trim())load('search',[region.value.trim(),query.value.trim()].join(' ').trim())};
+for(const k of ['캠핑 의자','입주청소','플라워 클래스','세무 상담']){
+ const b=document.createElement('button');b.textContent='# '+k;b.onclick=()=>{query.value=k;$('searchForm').requestSubmit()};$('chips').append(b)
+}
+$('file').onchange=async e=>{if(e.target.files[0])$('data').value=await e.target.files[0].text()};
+$('apply').onclick=()=>load('import',$('data').value);
+filter.oninput=sort.onchange=render;
+async function analyze(r){
+ if(!r.list?.length)r.list=await api('sample',r.k);
+ if(!r.list.length)throw Error('제목 확인 불가');
+ const n=r.list.filter(([u,t])=>norm(t).includes(norm(r.k))).length;
+ r.match=n+' / '+r.list.length;r.ratio=n/r.list.length
+}
+async function show(r){
+ $('term').textContent=r.k;$('titles').textContent='제목 조회 중…';detail.showModal();
+ try{await analyze(r);render();if($('term').textContent!=r.k)return;
+ $('titles').textContent='제목 일치 '+r.match;
+ for(const [u,t] of r.list){const a=document.createElement('a');a.textContent=t;a.href=u;a.target='_blank';a.rel='noopener noreferrer';$('titles').append(a)}
+ }catch(e){$('titles').textContent=e.message}
+}
+scan.onclick=async()=>{
+ const v=version,batch=view.slice(0,12);busy=true;render();let fail=0;
+ for(const [i,r] of batch.entries()){
+ if(v!=version)return;
+ msg.textContent='제목 분석 중 '+(i+1)+' / '+batch.length;
+ try{await analyze(r)}catch{fail++}render()
+ }
+ if(v!=version)return;
+ busy=false;msg.textContent=info+' · 분석 '+(batch.length-fail)+'개 / 실패 '+fail+'개';sort.value='ratio';render()
+};
+save.onclick=()=>{
+ const quote=v=>'"'+String(v??'').replace(/^[=+@-]/,"'$&").replaceAll('"','""')+'"';
+ const csv=['키워드,PC,모바일,발행량,월검색량,기회지수,제목일치',...view.map(r=>[r.k,r.p,r.m,r.b,r.total,r.score,r.match].map(quote).join(','))];
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+csv.join('\r\n')],{type:'text/csv'}));a.download=new Date().toLocaleDateString('sv-SE').replaceAll('-','').slice(2)+' 키워드 분석.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)
+};
+render()
+</script></html>
+

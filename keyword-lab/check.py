@@ -1,0 +1,34 @@
+from playwright.sync_api import sync_playwright
+import app
+from unittest.mock import patch
+assert app.row('a','< 10',100,1)['score'] is None
+with patch.dict(app.os.environ, NAVER_CLIENT_ID="test",NAVER_CLIENT_SECRET="test"), patch.object(app,'fetch',return_value={'items':[{'postdate':'20990101'},{'postdate':'20000101'}]}):
+    assert app.recent('a')==1
+with sync_playwright() as w:
+    b=w.chromium.launch(channel='chrome')
+    p=b.new_page()
+    p.set_default_timeout(8000)
+    p.on('pageerror',lambda e:print(str(e)))
+    p.goto('http://127.0.0.1:18763/')
+    for width,k in [(1250,'캠핑 의자'),(360,'입주청소'),(390,'플라워 클래스')]:
+        p.set_viewport_size(dict(width=width,height=800))
+        p.fill('#query',k)
+        p.press('#query','Enter')
+        p.wait_for_function('k=>rows.length>1&&rows[0].k===k',arg=k)
+        assert p.evaluate('document.documentElement.scrollWidth<=innerWidth')
+        p.click('tbody button')
+        p.wait_for_selector('#titles a')
+        print(k,p.evaluate('[rows.length,rows[0].match]'))
+        p.keyboard.press('Escape')
+    p.get_by_text('자료 가져오기').click()
+    p.fill('#data','꽃집,100,50,9\n커피,10,70,0\n캠핑,,20,1')
+    p.click('#apply')
+    p.wait_for_function('view[0].score===80 && view[1].score===15 && view[2].score===null')
+    p.fill('#filter','커피')
+    with p.expect_download() as d:p.click('#save')
+    assert app.imported(d.value.path().read_text('utf-8-sig'))==[app.row('커피',10,70,0)]
+    p.click('#scan')
+    p.wait_for_function('view[0].match && !busy')
+    print('OK')
+    b.close()
+
