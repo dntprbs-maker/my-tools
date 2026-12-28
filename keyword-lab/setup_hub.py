@@ -4,7 +4,9 @@ import secrets
 from http.server import HTTPServer, BaseHTTPRequestHandler
 import win32cred
 
-target='KeywordCompass/NaverHub'
+import sys
+ad='--ads' in sys.argv
+target='KeywordCompass/NaverAds' if ad else 'KeywordCompass/NaverHub'
 origin='http://127.0.0.1:18768'
 token=secrets.token_urlsafe(24)
 page="""<!doctype html><meta charset=utf-8><title>키워드 나침반 연결</title>
@@ -19,6 +21,8 @@ const res=await fetch('/connect',{method:'POST',headers:{'Content-Type':'applica
 cid.value=secret.value='';msg.textContent=await res.text()
 }</script>"""
 
+if ad:
+    page=page.replace('API 허브','검색광고').replace('클라이언트 ID','액세스 라이선스').replace('클라이언트 비밀키','비밀키').replace('<button id=store','<label>광고주 번호<input type=password autocomplete=off id=customer></label><button id=store').replace('secret.value.trim()]','secret.value.trim(),customer.value.trim()]').replace("cid.value=secret.value=", "customer.value=cid.value=secret.value=")
 class Setup(BaseHTTPRequestHandler):
     def log_message(self,*args): pass
     def reply(self,content):
@@ -39,7 +43,11 @@ class Setup(BaseHTTPRequestHandler):
         try:
             size=int(self.headers['Content-Length'])
             if not 0<size<2048: raise ValueError
-            key,secret=json.loads(self.rfile.read(size))
+            values=json.loads(self.rfile.read(size))
+            if ad:
+                key,secret,customer=values
+                if not customer.isdigit() or len(customer)>16: raise ValueError
+            else: key,secret=values
             if key==secret or not all(5<len(v)<256 and v.isascii() and v.isprintable() and ' ' not in v and '*' not in v for v in (key,secret)):
                 raise ValueError
             try:
@@ -47,6 +55,7 @@ class Setup(BaseHTTPRequestHandler):
                 return self.reply('기존 항목 보존')
             except Exception as exc:
                 if exc.winerror!=1168: raise
+            if ad: key,secret=customer,json.dumps([key,secret])
             win32cred.CredWrite(dict(Type=1,TargetName=target,UserName=key,
                 CredentialBlob=secret,Persist=2),0)
             saved=win32cred.CredRead(target,1)

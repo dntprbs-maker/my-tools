@@ -58,6 +58,8 @@ def ads(q):
     sig=hmac.new(os.environ['NAVER_AD_SECRET'].encode(),(ts+'.GET./keywordstool').encode(),hashlib.sha256)
     headers={'X-Timestamp':ts,'X-API-KEY':os.environ['NAVER_AD_KEY'],'X-Customer':os.environ['NAVER_AD_CUSTOMER'],'X-Signature':base64.b64encode(sig.digest()).decode()}
     data=fetch('https://api.naver.com/keywordstool',dict(hintKeywords=''.join(q.split()),showDetail=1),headers)
+    norm=lambda k: ''.join(k.split()).upper()
+    data['keywordList'].sort(key=lambda v:norm(v['relKeyword'])!=norm(q))
     return [row(v['relKeyword'],v['monthlyPcQcCnt'],v['monthlyMobileQcCnt']) for v in data['keywordList'][:12]]
 
 def recent(k, today=None):
@@ -110,13 +112,16 @@ def trends(rows):
                 r['growth']=round(100*(sum(series[14:])/sum(series[:14])-1),1)
 
 @lru_cache(100)
-def search(q,period):
+def search(q,period,advertising=True):
     notes=[]
-    if os.getenv('KEYWORD_AD_MANAGEMENT')=='1':
+    if advertising and os.getenv('KEYWORD_AD_MANAGEMENT')=='1':
         try:
             rows=ads(q)
             if not rows: raise ValueError
             source='네이버 검색광고'
+            if ''.join(rows[0]['k'].split()).upper()!=''.join(q.split()).upper():
+                rows=[row(q)]+rows[:11]
+                source+=' · 입력어 수치 미제공'
         except Exception:
             notes.append('검색광고 조회 실패')
     else:
@@ -169,6 +174,7 @@ class Handler(BaseHTTPRequestHandler):
             q=json.loads(self.rfile.read(size)).strip()
             if self.path=='/import': result=dict(rows=imported(q),source='직접 입력',notes='')
             elif not 0<len(q)<=80: raise ValueError
+            elif self.path=='/blog': result=search(q,int(time.time()/3600),False)
             else: result={'/sample':sample,'/search':search}[self.path](q,int(time.time()/3600))
         except Exception:
             result={'error':'키워드, PC, 모바일, 발행량 순서로 4열을 확인하세요. 최대 2,000행입니다.' if self.path=='/import' else '조회하지 못했습니다. 검색어와 연결 상태를 확인하세요.'}
@@ -185,10 +191,22 @@ def load_hub():
     except Exception as exc:
         if getattr(exc,'winerror',0)!=1168: raise
 
+def load_ads():
+    try:
+        import win32cred
+        item=win32cred.CredRead('KeywordCompass/NaverAds',1)
+        key,secret=json.loads(item['CredentialBlob'].decode('utf-16-le'))
+        os.environ.update(NAVER_AD_CUSTOMER=item['UserName'],NAVER_AD_KEY=key,
+                          NAVER_AD_SECRET=secret,KEYWORD_AD_MANAGEMENT='1')
+    except ImportError: return
+    except Exception as exc:
+        if getattr(exc,'winerror',0)!=1168: raise
+
 if __name__=='__main__':
+    load_ads()
     load_hub()
-    server=ThreadingHTTPServer(('127.0.0.1',18769),Handler)
-    address='http://127.0.0.1:18769'
+    server=ThreadingHTTPServer(('127.0.0.1',18770),Handler)
+    address='http://127.0.0.1:18770'
     print(address,flush=True)
     if not os.getenv('NO_BROWSER'): webbrowser.open(address)
     server.serve_forever()
