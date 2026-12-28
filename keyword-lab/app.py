@@ -22,10 +22,13 @@ def number(x):
     return int(s)
 
 def row(k,p=None,m=None,b=None):
+    small={key:'< 10' for key,v in [('pcLimit',p),('mobileLimit',m)] if str(v).replace(' ','') in ('<10','10미만')}
+    if 'pcLimit' in small: p=None
+    if 'mobileLimit' in small: m=None
     p,m,b=map(number,(p,m,b))
     total=None if None in (p,m) else p+m
     score=None if None in (total,b) else round(total/(b+1),2)
-    return dict(k=k,p=p,m=m,b=b,total=total,score=score)
+    return dict(k=k,p=p,m=m,b=b,total=total,score=score,**small)
 
 def imported(s):
     rows={}
@@ -33,6 +36,7 @@ def imported(s):
         if not a or not any(x.strip() for x in a): continue
         k=a[0].strip().lstrip('\ufeff')
         if k in ('키워드','연관키워드','검색어'): continue
+        if len(a)==3: a.append('')
         if not k or len(k)>80 or len(a) not in (4,7,8,10) or len(rows)>=2000: raise ValueError
         rows[k]=row(k,*a[1:4])
         if len(a)==10:
@@ -126,7 +130,7 @@ def search(q,period):
             jobs=[pool.submit(recent,r['k']) for r in rows]
             for i,(job,r) in enumerate(zip(jobs,rows)):
                 try:
-                    rows[i]=row(r['k'],r['p'],r['m'],job.result())
+                    r.update(row(r['k'],r['p'],r['m'],job.result()))
                     if rows[i]['b'] is None:
                         rows[i]['capped']='1000+' if datetime.now(timezone(timedelta(hours=9))).strftime('%Y%m%d')<'20270125' else '한도'
                 except Exception:
@@ -183,8 +187,8 @@ def load_hub():
 
 if __name__=='__main__':
     load_hub()
-    server=ThreadingHTTPServer(('127.0.0.1',18766),Handler)
-    address='http://127.0.0.1:18766'
+    server=ThreadingHTTPServer(('127.0.0.1',18769),Handler)
+    address='http://127.0.0.1:18769'
     print(address,flush=True)
     if not os.getenv('NO_BROWSER'): webbrowser.open(address)
     server.serve_forever()

@@ -29,12 +29,20 @@ with isolated_server() as url, sync_playwright() as w:
     p.goto(url)
     assert '검색 증감' in p.inner_text('thead')
     assert app.address==url
+    p.evaluate("sheet.showModal()")
+    p.check('#remember')
+    p.fill('#data','캠핑의자,30,200\n입주청소,< 10,90')
+    p.click('#apply')
+    p.wait_for_function("localStorage.getItem('monthly-v1')!==null")
+    p.reload()
     for width,k in [(1250,'캠핑 의자'),(360,'입주청소'),(390,'플라워 클래스')]:
         p.set_viewport_size(dict(width=width,height=800))
         p.fill('#query',k)
         p.press('#query','Enter')
         p.wait_for_function('k=>rows.length>1&&rows[0].k===k',arg=k)
         assert p.evaluate('document.documentElement.scrollWidth<=innerWidth')
+        if k=='캠핑 의자': assert p.evaluate("rows[0].total===230")
+        if k=='입주청소': assert p.evaluate("rows[0].total===null && rows[0].pcLimit==='< 10'")
         if live:
             print(k,p.evaluate('rows.map(r=>[r.k,r.b,r.growth,r.demand,r.relative,r.capped])'))
             assert p.evaluate('rows.some(r=>r.growth!=null)&&rows.some(r=>r.b!=null||r.capped)')

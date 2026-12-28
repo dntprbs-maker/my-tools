@@ -13,9 +13,9 @@
 <div id=msg role=status></div><div id=summary></div>
 <div class=line><input id=filter placeholder="결과에서 찾기" aria-label="결과 필터"><select id=sort aria-label="정렬"><option value=relative>상대 기회 높은 순</option><option value=demand>상대 수요 높은 순</option><option value=score>기회지수 높은 순</option><option value=growth>검색 증가율 높은 순</option><option value=ratio>제목 일치율 낮은 순</option><option value=total>검색량 많은 순</option><option value=b>발행량 적은 순</option><option value=original>원래 순서</option></select></div>
 <div id=grid><table><thead><tr><th>키워드 ↗</th><th>상대 수요</th><th>검색 증감</th><th>30일 발행량</th><th>상대 기회</th><th>제목 일치</th><th>월 검색량</th><th>PC</th><th>모바일</th><th>기회지수</th></tr></thead><tbody id=bodyRows></tbody></table></div>
-<details open><summary>숫자 읽는 법</summary><small>상대 수요는 최근 28일간 처음 입력한 검색어를 100으로 놓고 비교한 값입니다. 상대 기회는 상대 수요를 30일 발행량에 1을 더한 값으로 나눕니다. 1,000 이상은 최소 건수입니다. 조회 한도에 걸린 검색어는 순위 계산에서 제외합니다. 다른 검색 결과와 직접 비교할 수 없습니다.<br>검색 증감은 어제까지 14일간의 검색 추세를 직전 14일과 비교한 값입니다. 하루라도 누락되거나 이전 합계가 0이면 표시하지 않습니다. 제목 일치는 네이버 블로그 검색에서 수집한 최대 10개 제목 중 검색어가 포함된 개수입니다. 공백은 무시합니다. 낮은 일치율은 검색 의도가 다른 경우에도 나타납니다. 키워드를 누르면 제목과 출처를 볼 수 있습니다.<br>기회지수 = 월 검색량 ÷ (최근 30일 발행량 + 1). 높을수록 새 글 대비 수요가 큽니다. 순위나 매출을 보장하지 않습니다. — 는 미조회, 10 미만으로 제공된 검색량 또는 조회 한도에 도달해 전체 집계가 불가능한 발행량입니다.</small></details></article>
+<details open><summary>숫자 읽는 법</summary><small>상대 수요는 최근 28일간 처음 입력한 검색어를 100으로 놓고 비교한 값입니다. 상대 기회는 상대 수요를 30일 발행량에 1을 더한 값으로 나눕니다. 1,000 이상은 최소 건수입니다. 조회 한도에 걸린 검색어는 순위 계산에서 제외합니다. 다른 검색 결과와 직접 비교할 수 없습니다.<br>검색 증감은 어제까지 14일간의 검색 추세를 직전 14일과 비교한 값입니다. 하루라도 누락되거나 이전 합계가 0이면 표시하지 않습니다. 제목 일치는 네이버 블로그 검색에서 수집한 최대 10개 제목 중 검색어가 포함된 개수입니다. 공백은 무시합니다. 낮은 일치율은 검색 의도가 다른 경우에도 나타납니다. 키워드를 누르면 제목과 출처를 볼 수 있습니다.<br>기회지수 = 월 검색량 ÷ (최근 30일 발행량 + 1). 높을수록 새 글 대비 수요가 큽니다. 순위나 매출을 보장하지 않습니다. 10 미만은 합계와 기회지수를 계산하지 않습니다. — 는 미조회 또는 조회 한도에 도달해 전체 집계가 불가능한 발행량입니다.</small></details></article>
 <small>검색과 제목 분석 시 해당 검색어가 네이버에 전달됩니다. 가져온 자료는 이 창에서만 유지됩니다. 새 분석 전에 필요한 결과를 저장하세요.</small></main>
-<dialog id=sheet><h2>검색 데이터 가져오기</h2><p>키워드, PC 검색량, 모바일 검색량, 30일 발행량 순서로 엑셀에서 4열을 복사하거나 UTF-8 CSV를 선택하세요. 모르는 값은 비워 두세요.</p><input id=file type=file accept=".csv,.tsv,.txt"><textarea id=data rows=8 placeholder="예시&#10;원두,120,350,27"></textarea><p id=err></p><div class=line><button onclick="sheet.close()">취소</button><button id=apply class=blue>가져와 비교하기</button></div></dialog>
+<dialog id=sheet><h2>검색 데이터 가져오기</h2><p>키워드, PC 검색량, 모바일 검색량, 30일 발행량 순서로 엑셀에서 3열 또는 4열을 복사하거나 UTF-8 CSV를 선택하세요. 모르는 값은 비워 두세요.</p><label><input type=checkbox id=remember> 이 브라우저에서 가져온 월 검색량을 30일간 자동 적용 (기존 저장 목록 교체)</label><br><input id=file type=file accept=".csv,.tsv,.txt"><textarea id=data rows=8 placeholder="예시&#10;원두,120,350,27"></textarea><p id=err></p><div class=line><button onclick="sheet.close()">취소</button><button id=apply class=blue>가져와 비교하기</button></div></dialog>
 <dialog id=detail><div class=line><h2 id=term></h2><button onclick="detail.close()">닫기</button></div><div id=titles></div></dialog>
 <script>
 const $=id=>document.getElementById(id);
@@ -36,7 +36,7 @@ function render(){
  for(const r of view){
  const tr=$('bodyRows').insertRow(),btn=document.createElement('button');
  btn.textContent=r.k+' ↗';btn.onclick=()=>show(r);tr.insertCell().append(btn);
- for(const v of [r.demand,r.growth==null?null:r.growth+"%",r.capped==='1000+'?'1,000 이상':r.capped?'한도 도달':r.b,r.relative,r.match,r.total,r.p,r.m,r.score])tr.insertCell().textContent=v?.toLocaleString('ko-KR',{maximumFractionDigits:5})??'—'
+ for(const v of [r.demand,r.growth==null?null:r.growth+"%",r.capped==='1000+'?'1,000 이상':r.capped?'한도 도달':r.b,r.relative,r.match,r.total,r.pcLimit||r.p,r.mobileLimit||r.m,r.score])tr.insertCell().textContent=v?.toLocaleString('ko-KR',{maximumFractionDigits:5})??'—'
  }
  const best=view.filter(r=>r.score>0).sort((a,b)=>b.score-a.score)[0];
  const opportunity=view.filter(r=>r.relative>0).sort((a,b)=>b.relative-a.relative)[0];
@@ -83,6 +83,33 @@ $('watch').onclick=()=>{
 async function load(path,q){
  const v=++version;busy=false;msg.textContent='연관어와 네이버 데이터를 확인하고 있습니다…';
  try{const d=await api(path,q);if(v!=version)return;
+ const norm=k=>k.replace(/\s/g,'').toUpperCase();
+ try {
+  const key='monthly-v1';
+  if(path==='import' && $('remember').checked){
+   const values=d.rows.filter(r=>r.p!=null||r.m!=null||r.pcLimit||r.mobileLimit).map(r=>[norm(r.k),{p:r.p,m:r.m,pcLimit:r.pcLimit,mobileLimit:r.mobileLimit}]);
+   if(values.length){
+    localStorage.setItem(key,JSON.stringify({ts:Date.now(),values}));
+    $('remember').checked=false;d.notes+=' · 월 검색량 저장 '+values.length+'건'
+   }
+  }
+  if(path==='search' && d.source==='네이버 자동완성'){
+   const saved=JSON.parse(localStorage.getItem(key)||'null');
+   if(saved && Date.now()-saved.ts>=30*86400000) localStorage.removeItem(key);
+   else if(saved){
+    const lookup=new Map(saved.values);let n=0;
+    for(const r of d.rows){
+     const v=lookup.get(norm(r.k));if(!v)continue;
+     Object.assign(r,v);n++;
+     if(r.p!=null&&r.m!=null){
+      r.total=r.p+r.m;
+      if(r.b!=null)r.score=Number((r.total/(1+r.b)).toFixed(2))
+     }
+    }
+    if(n)d.notes='저장 자료 자동 적용 '+n+'건 ('+new Date(saved.ts).toLocaleDateString('ko-KR')+' 가져옴) · '+d.notes.replace('블로그용 · 월 검색량은 자료 가져오기 이용','나머지 검색량 미확인')
+   }
+  }
+ }catch{d.notes+=' · 브라우저 저장 자료 사용 불가'}
  current=path==='search'?q:'';drawWatch();rows=d.rows;filter.value='';sort.value=rows.some(r=>r.score!=null)?'score':rows.some(r=>r.relative!=null)?'relative':'growth';
  info=d.source+' · '+new Date().toLocaleTimeString('ko-KR')+'  '+d.notes;msg.textContent=info;sheet.close();render();if(current&&watched()?.q===current&&watched().date!==today())scan.click()
  }catch(e){msg.textContent=$('err').textContent=e.message+' 기존 결과를 유지합니다.';render()}
@@ -119,7 +146,7 @@ scan.onclick=async()=>{
 };
 save.onclick=()=>{
  const quote=v=>'"'+(typeof v==='number'?String(v):String(v??'').replace(/^[=+@-]/,"'$&")).replaceAll('"','""')+'"';
- const csv=['키워드,PC,모바일,발행량,월검색량,기회지수,제목일치,검색증감(% 단위),상대수요,집계한도',...view.map(r=>[r.k,r.p,r.m,r.b,r.total,r.score,r.match,r.growth,r.demand,r.capped||""].map(quote).join(','))];
+ const csv=['키워드,PC,모바일,발행량,월검색량,기회지수,제목일치,검색증감(% 단위),상대수요,집계한도',...view.map(r=>[r.k,r.pcLimit||r.p,r.mobileLimit||r.m,r.b,r.total,r.score,r.match,r.growth,r.demand,r.capped||""].map(quote).join(','))];
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+csv.join('\r\n')],{type:'text/csv'}));a.download=new Date().toLocaleDateString('sv-SE').replaceAll('-','').slice(2)+' 키워드 분석.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)
 };
 render();drawWatch();
